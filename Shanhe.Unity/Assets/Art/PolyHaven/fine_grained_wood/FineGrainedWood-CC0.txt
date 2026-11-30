@@ -1,0 +1,16 @@
+Fine Grained Wood
+Author: Rob Tuytel
+Source: https://polyhaven.com/a/fine_grained_wood
+License: CC0 1.0 Universal
+https://polyhaven.com/license
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The original 1k PNG maps were obtained from the publisher's file API.
+Local names follow this project's existing photographic material importer.
+
+Diffuse.png: fine_grained_wood_col_1k.png
+1390656 bytes; MD5 ae1bae182e4b3fb6f97a6014c5dd3667
+nor_gl.png: fine_grained_wood_nor_gl_1k.png
+810317 bytes; MD5 35c4f86b7fbd91eba54a4d6e88fb16d7
+arm.png: fine_grained_wood_arm_1k.png
+1628011 bytes; MD5 f085ce7b776459ee84bb83fac23facc3

@@ -1,0 +1,5 @@
+{
+  "name": "Shanhe.PlayModeTests",
+  "references": ["Shanhe.Core", "Shanhe.Runtime", "Unity.InputSystem", "Unity.RenderPipelines.Core.Runtime", "Unity.RenderPipelines.Universal.Runtime"],
+  "optionalUnityReferences": ["TestAssemblies"]
+}

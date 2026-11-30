@@ -1,0 +1,177 @@
+Shanhe warehouse visual prototype - third-party asset notices
+
+Brick Wall 001
+Source: https://polyhaven.com/a/brick_wall_001
+Photography: Dimitrios Savva. Processing: Rob Tuytel.
+Files: 2k diffuse, OpenGL normal, and ARM textures.
+
+Cobblestone Floor 001
+Source: https://polyhaven.com/a/cobblestone_floor_001
+Author: Rob Tuytel.
+Files: 2k diffuse, OpenGL normal, and ARM textures.
+
+These Poly Haven assets are published under CC0 1.0 Universal.
+License: https://creativecommons.org/publicdomain/zero/1.0/
+Publisher's license statement: https://polyhaven.com/license
+Commercial use, modification, redistribution and inclusion in games are allowed.
+No purchase, account, subscription or attribution is required for these assets.
+Credit is included voluntarily; Poly Haven does not endorse this prototype.
+
+The source ARM maps have been repacked for Unity URP:
+R = metallic; G = ambient occlusion; A = 1 - roughness.
+Source downloads were checked against the official API file sizes and MD5 hashes.
+The distributed game does not call the Poly Haven API or download assets.
+
+Additional CC0 assets used by the separate warehouse street study:
+
+Wooden Crate 01 - James Ray Cock.
+https://polyhaven.com/a/wooden_crate_01
+Barrel 03 - Serhii Khromov.
+https://polyhaven.com/a/barrel_03
+Brown Mud 03 - Rob Tuytel.
+https://polyhaven.com/a/brown_mud_03
+Damaged Plaster - Amal Kumar.
+https://polyhaven.com/a/damaged_plaster
+Weathered Brown Planks - Dimitrios Savva (photography), Rico Cilliers (processing).
+https://polyhaven.com/a/weathered_brown_planks
+Grey Roof Tiles - Rob Tuytel.
+https://polyhaven.com/a/grey_roof_tiles
+Concrete Floor 02 - Rob Tuytel.
+https://polyhaven.com/a/concrete_floor_02
+Overcast Soil (Pure Sky) - Sergej Majboroda (original), Jarod Guest (sky edits).
+https://polyhaven.com/a/overcast_soil_puresky
+
+The crate and barrel use the publisher's FBX meshes and PBR textures.
+The other street materials use 2k PNG diffuse, OpenGL normal and ARM maps.
+The street sky uses the 2k HDR panorama, without ground or baked scene imagery.
+All downloaded source files were checked against official file sizes and MD5s.
+The same CC0 license statement and URP ARM repacking above apply.
+The AI reference image is an art-direction aid, not a game screenshot, texture
+projected onto the scene, or a historical source.
+
+Bundled Chinese sign font (separate license, not CC0):
+ZCOOL XiaoWei, unmodified ZCOOLXiaoWei-Regular.ttf.
+Copyright 2018 The ZCOOL XiaoWei Project Authors
+https://github.com/googlefonts/zcool-xiaowei/
+Source: https://github.com/google/fonts/tree/main/ofl/zcoolxiaowei
+License: SIL Open Font License, Version 1.1.
+The complete original copyright notice and license are distributed beside the
+executable as ZCOOLXiaoWei-OFL.txt. Bundling and redistribution with this game
+are allowed under that license; the font is not sold separately.
+Source font and license were verified against the official Git blob hashes.
+
+Current Traditional Chinese sign font (separate license, not CC0):
+Noto Serif CJK TC Regular, unmodified NotoSerifCJKtc-Regular.otf.
+Copyright 2017-2024 Adobe (http://www.adobe.com/).
+Source: https://github.com/notofonts/noto-cjk/tree/main/Serif/OTF/TraditionalChinese
+License: SIL Open Font License, Version 1.1.
+The complete original license is distributed as NotoSerifCJKtc-OFL.txt.
+The font's original embedded copyright and naming records remain unmodified.
+The earlier ZCOOL font is retained with its license for the earlier prototype.
+Both fonts and their licenses were verified against official Git blob hashes.
+
+Licensed human base and locomotion used by the separate 1937 rifleman study:
+Microsoft Rocketbox, Copyright (c) 2020 Microsoft, MIT License.
+https://github.com/microsoft/Microsoft-Rocketbox
+Body rig: Assets/Avatars/Professions/Military_Male_02/Export/Military_Male_02.fbx
+Replacement head: Assets/Avatars/Adults/Male_Adult_10/Export/Male_Adult_10.fbx
+Head maps: m024_head_color.tga and m024_head_normal.tga.
+Retained bare hands use only their original UV islands in sm024_body_color_acu.tga
+and sm024_body_normal.tga; no source uniform triangles use those maps in the study.
+Animations:
+Assets/Animations/all_animations_max_motextr_static/m_idle_breathe_01.max.fbx
+Assets/Animations/all_animations_max_motextr_xy/m_walk_neutral.max.fbx
+Assets/Animations/all_animations_max_motextr_xy/m_run_neutral.max.fbx
+Assets/Animations/all_animations_max_motextr_xyz/m_turn_left_90.max.fbx
+Assets/Animations/all_animations_max_motextr_xyz/m_turn_right_180.max.fbx
+Turn files were verified against source revision
+0943055db6ec570bcef9f2c8b41c9e5467c808f9 and Git blob SHA-1 values
+20cc2e386451461657cef25cb385e5267b096316 (left 90) and
+42739df43aad8cc539b8376e3084461de421600d (right 180).
+Source files and license were checked against official file sizes and Git blobs.
+Only the rig, separate donor head and articulated hand geometry are reused.
+Head vertices and weights are remapped into the body rig's bind pose.
+Neither source's modern clothing, cap nor donor hair cards are rendered.
+The earlier, rejected
+Military_Male_03 trial, which had modern eyewear, is not the final prefab.
+The cotton uniform, leg wraps, shoes, painted helmet shell and period-style
+equipment are original prototype meshes, bound to the licensed skeleton.
+The source avatar is not evidence for the historical uniform or nationality.
+The complete original MIT notice is distributed as Rocketbox-MIT.txt.
+Microsoft does not endorse this game or its historical interpretation.
+
+Additional crouch idle:
+Assets/Animations/all_animations_max_motextr_static/m_crouch_idle.max.fbx
+from the same Microsoft Rocketbox MIT source above.
+SHA256 D3704294853EDA39D566CB31B0E6A6C50BD3CC3C1BDA9102C1156C1537C12EEB.
+
+Reusable combat action source:
+KayKit : Character Animations (1.1), created/distributed by Kay Lousberg.
+https://kaylousberg.itch.io/kaykit-character-animations
+https://kaylousberg.com/game-assets/character-animations
+License: Creative Commons Zero, CC0 1.0 Universal.
+The Free 1.1 archive, not the paid .blend source tier, was downloaded.
+Archive SHA256:
+65882F31F905AD2E953819648A59287CDEAB8F623908D5EF701971D3758BE20F.
+Rig_Medium CombatRanged, General and MovementAdvanced FBX animations are
+retargeted onto the existing licensed humanoid. The publisher's mannequin
+is not a replacement soldier model. These stylized general-purpose motions
+are not evidence of historically accurate bolt-action/stripper-clip handling.
+The original license notice is distributed as KayKit-CC0.txt.
+
+Additional soldier walking and running animations:
+Human Soldier Animations FREE by Kevin Iglesias.
+https://kevdev.itch.io/human-soldier-animations-free
+https://www.keviniglesias.com/#license
+The author's free itch.io Unity package is used under the author's royalty-free
+terms for commercial projects, not CC0. The forward walk and run are
+retargeted onto the Rocketbox rig's legs and foot IK, with timing synchronized
+to the existing locomotion controller. The game does not redistribute the
+original FBX files or animation package as a separate reusable asset.
+Do not distribute those source files in public source bundles or asset packs;
+obtain them directly from the author.
+
+Fine-grained rifle-stock surface:
+Fine Grained Wood - Rob Tuytel.
+https://polyhaven.com/a/fine_grained_wood
+License: CC0 1.0 Universal, under the Poly Haven statement above.
+One-kilopixel PNG diffuse, OpenGL normal and ARM maps; verified against
+the publisher's API byte lengths and MD5 hashes before import.
+Adapted to the existing rifle's UVs; the photograph is a reusable generic
+wood surface, not evidence for the original rifle's wood species or finish.
+
+Opposing infantry prototype:
+Reuses the MIT Rocketbox skin, skeleton and animations, existing original
+period-style garment meshes, and the same CC0 cloth maps described above.
+The independently adapted domed helmet and star are original prototype
+geometry, not a downloaded museum model or a copy of museum photography.
+Friendly white-sun paint, collar tabs and M1935 helmet fittings are excluded.
+Historical shape/context references (not art assets or endorsements):
+https://www.roots.gov.sg/Collection-Landing/listing/1264533
+https://www.iwm.org.uk/collections/item/object/30100945
+The khaki outfit, footwear, strap and shared service rifle are provisional;
+they are not a certified reconstruction of a specific 1937 Japanese unit.
+
+Fine uniform fabric used by the rifleman tailoring study:
+Denim Fabric 05 - colormass (photography), Rico Cilliers (processing).
+https://polyhaven.com/a/denim_fabric_05
+License: CC0 1.0 Universal, under the Poly Haven statement above.
+Files: 2k JPG diffuse, OpenGL normal and roughness maps, verified against
+the publisher's API file sizes and MD5 hashes.
+The diffuse is neutralized and normalized before tinting with the existing
+olive uniform color. Roughness is repacked into a nonmetallic URP gloss map.
+Only the generic woven surface is used: no contemporary jeans geometry,
+branding, pockets or seams are imported. It is not evidence for the fiber,
+weave or exact appearance of a 1937 Chinese uniform.
+
+Uniform/reference scope:
+The faction, date, unit, M1935 helmet and Zhongzheng-style rifle follow the
+project's v3 design, sections 1, 4.3-4.5 and 5.3 (1937 Shanghai, NRA 88th Division,
+524th Regiment). The prototype is not a certified historical reconstruction.
+Context and period-photo references, not redistributed game assets:
+https://warfarehistorynetwork.com/article/chinese-alamo-last-stand-at-sihang-warehouse/
+M1935 shape/dimension reference, not a redistributed image or insignia:
+Imperial War Museums, UNI 399, 285mm depth, 150mm height, 228mm width.
+https://www.iwm.org.uk/collections/item/object/30091039
+The original helmet model is fitted to the game head rather than claiming
+an exact reproduction of that museum object's size or its German markings.

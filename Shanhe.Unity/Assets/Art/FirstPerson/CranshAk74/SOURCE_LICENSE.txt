@@ -1,0 +1,36 @@
+Evaluation asset: FPS AK-74m animations
+License: Creative Commons Attribution 4.0
+https://creativecommons.org/licenses/by/4.0/
+
+Animations and combined model by Cransh:
+https://sketchfab.com/3d-models/fps-ak-74m-animations-94be8385c402474cacd39bc096c6ca14
+https://sketchfab.com/ccransh
+
+The author credits:
+AK74M Assault Rifle by creationwasteland, CC Attribution:
+https://sketchfab.com/3d-models/ak74m-assault-rifle-8eea0d04d81b4476bb36bf7e6cfc389c
+https://sketchfab.com/creationwasteland
+
+FP arms by DJMaesen, CC Attribution:
+https://sketchfab.com/3d-models/fp-arms-06ee1407117d4e5ab343becb4ee44bb6
+https://sketchfab.com/bumstrum
+
+Downloaded glTF distribution:
+https://github.com/Ayush-Mohanty/FPS-Arms-3D
+Revision: c80a452e680c5a27c9e936176eb17e446869529a
+Directory: Models/fps_ak-74m_animations
+The repository MIT license does not replace the model's CC BY 4.0 license.
+The companion license.txt is preserved unchanged.
+
+The original mesh, rig, textures and animation curves are used for evaluation.
+This modern weapon is not represented as a historical 1931-1945 asset.
+
+Unity integration adaptations:
+- Native glTF coordinate/material import through official glTFast 6.21.0.
+- Original PNG files are unchanged; Unity import uses 4K resolution, normal-map
+  import and linear metallic/roughness data.
+- Generic Avatar, copied clips and Mecanim controller preserve source transform
+  curves. Idle is configured to loop.
+- The original camera-anchor bone frames an evaluation in the project's street.
+- Optional KHR_materials_specular is not supported by this importer; its warning
+  is retained. This is not claimed to be a full material-extension conversion.

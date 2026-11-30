@@ -1,0 +1,11 @@
+{
+  "name": "Shanhe.Editor",
+  "rootNamespace": "Shanhe.Editor",
+  "references": [
+    "Shanhe.Core",
+    "Shanhe.Runtime",
+    "Unity.RenderPipelines.Universal.Runtime",
+    "Unity.RenderPipelines.Core.Runtime"
+  ],
+  "includePlatforms": ["Editor"]
+}

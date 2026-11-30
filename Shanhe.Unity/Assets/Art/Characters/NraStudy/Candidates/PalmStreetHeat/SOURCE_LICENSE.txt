@@ -1,0 +1,17 @@
+Free Third Person Shooter Kit - Animated Character, Guns and Drivable Pickup
+Publisher: RetroStyle Games
+Source: https://www.fab.com/listings/ed0843e4-a4c7-492f-88ba-9aec66b41b6c
+License: Fab Standard License
+License terms: https://www.fab.com/eula
+Downloaded from Fab on 2026-11-26.
+FBX archive SHA-256:
+6020DF03492CE5134CB298982FD759F1E2C6845DF45C595824421D2EDDDA6468
+
+The Fab Standard License permits commercial use and distribution of projects
+that incorporate the content. Do not redistribute the source asset on a
+standalone basis. The publisher discloses an AI-assisted workflow.
+
+This is an isolated animation candidate only, not approved soldier, uniform,
+weapon, or environment art for the historical game. Only the character rig
+and five rifle-related FBX clips are extracted here. No scripts or Unity
+package contents were imported.

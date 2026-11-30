@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <DefineConstants>$(DefineConstants);UNITY_EDITOR</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\Assets\MotionPilot\MotionPilotInput.cs" Link="MotionPilotInput.cs" />
+    <Compile Include="..\..\Assets\MotionPilot\MotionPilotPlayback.cs" Link="MotionPilotPlayback.cs" />
+  </ItemGroup>
+</Project>

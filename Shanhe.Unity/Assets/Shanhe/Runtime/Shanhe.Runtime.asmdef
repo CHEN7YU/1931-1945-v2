@@ -1,0 +1,11 @@
+{
+  "name": "Shanhe.Runtime",
+  "rootNamespace": "Shanhe.Prototype",
+  "references": [
+    "Shanhe.Core",
+    "Unity.InputSystem",
+    "Unity.AI.Navigation",
+    "Unity.RenderPipelines.Universal.Runtime",
+    "Unity.RenderPipelines.Core.Runtime"
+  ]
+}

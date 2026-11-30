@@ -1,0 +1,69 @@
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+.vs/
+bin/
+obj/
+*.csproj.user
+*.sln
+*.slnx
+*.pidb
+*.booproj
+*.unityproj
+*.userprefs
+
+# Local Unity players and author-licensed animation sources/derivatives.
+**/MotionPilot.exe
+**/MotionPilot_Data/
+**/UnityPlayer.dll
+**/UnityCrashHandler64.exe
+**/MonoBleedingEdge/
+**/D3D12/
+**/Kevin Iglesias/
+**/Kevin Iglesias.meta
+**/ProxyCorrectedTurn*.anim
+**/ProxyCorrectedTurn*.anim.meta
+**/PilotLocomotion.controller
+**/PilotLocomotion.controller.meta
+
+# Public distribution excludes third-party sources whose licences do not allow
+# standalone redistribution, or whose redistribution terms are not yet clear.
+**/KevinSoldierFree/*.fbx
+**/PalmStreetHeat/Motel/**/*.fbx
+**/CMU-140/*.fbx
+
+# These are character-rigged derivatives, not the original CC BY motion files.
+**/ACCAD-CCBY-3/*-bound.fbx
+**/ACCAD-CCBY-3/*-bound.fbx.meta
+**/ACCAD-CCBY-3/*_bake.fbx
+**/ACCAD-CCBY-3/*_bake.fbx.meta
+**/ACCAD-CCBY-3/*_feet.fbx
+**/ACCAD-CCBY-3/*_feet.fbx.meta
+
+# Local renders, review captures and reference-generation metadata.
+/AGENTS.md
+/ArtReferences/
+/Unity动作小样/
+/Unity动作小样-候选比较-修正版/
+/Unity动作小样-手雷动作-可玩版/
+/Unity动作小样-根运动转身试验/
+/Unity动作小样-步枪动作链-可玩版-最终/
+/Unity动作小样-步枪动作链-脚本对照*/
+/Unity动作小样-转身候选/
+/Unity动作小样-候选比较/*.mp4
+/Unity动作小样-候选比较/*.csv
+/Unity动作小样-候选比较/使用说明.txt
+/Unity动作小样-混合转身候选/*.mp4
+/Unity动作小样-混合转身候选/*.csv
+/Unity动作小样-混合转身候选/*.log
+/Unity动作小样-混合转身候选/*.json
+/Unity动作小样-混合转身候选/*.png
+/Unity动作小样-混合转身候选/*.jpg
+/Unity动作小样-混合转身候选/*.jpeg
+/Unity动作小样-混合转身候选/*.dll
+/Unity动作小样-混合转身候选/*.exe
+/Unity动作小样-混合转身候选/*_Data/
+/Unity动作小样-混合转身候选/使用说明.txt

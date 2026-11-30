@@ -1,0 +1,20 @@
+Human Soldier Animations FREE by Kevin Iglesias
+Source: https://kevdev.itch.io/human-soldier-animations-free
+Author and licensing: https://www.keviniglesias.com/#license
+Downloaded from the author's free itch.io Unity package, 2026-11-26.
+Original archive SHA-256:
+5A9F20FB075363C8B28A97C3360C3C93D9A6004AF6E5CAF7BCB1E852F6783B40
+
+The author permits royalty-free use in commercial projects, including free
+downloads, under the author's itch.io terms. This is not CC0 or an open-source
+license. Do not redistribute these source files, including in source bundles,
+asset packs, or public repositories; obtain them from the author instead.
+The Unity package's source avatar and selected clips are retained unmodified.
+The male in-place walk/run clips in eight directions are retargeted to the
+game characters' legs and foot IK. The torso also uses the source gait when
+moving forward, with its weight reduced for other directions. Arms still use
+the existing rifle pose and procedural grip fitting; this is not a complete
+rifle animation.
+The remaining selected clips are study assets. No demonstration scripts were
+imported. These remain licensed source assets and must not be redistributed
+separately.

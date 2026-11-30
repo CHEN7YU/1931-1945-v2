@@ -1,0 +1,44 @@
+Evaluation source: paired sniper arms and authored bolt-action motion
+License: Creative Commons Attribution 4.0
+https://creativecommons.org/licenses/by/4.0/
+
+Original combined animation/rig by Cransh:
+https://sketchfab.com/3d-models/fps-animations-sniper-rifle-c15ae8393d824f5b929e3f69691cdd31
+Original credits: FP arms by DJMaesen (bumstrum);
+original rifle by Oleg Anufriev (olgnchsart).
+
+The distribution replaced the original rifle with DJMaesen's Sniper:
+https://sketchfab.com/3d-models/sniper-fcd0458ca107414999d7e70413eabd8e
+This separate source is also CC Attribution.
+
+Modified distribution by birkmann/zugriff:
+https://github.com/birkmann/zugriff
+Revision: 4d0802ca1f826b073c0235d775681bbbca1e265f
+File: assets/models/vm-sniper.glb
+The accompanying DISTRIBUTION_CREDITS.md is preserved unchanged.
+It records cuts, reposing, decimation, retexturing, reanimation and part swaps.
+Only this credited model and its credits are imported, not the project code.
+Downloaded GLB SHA-256:
+725fc4c109f117c8bd4e38188ffcaecb6b6d7f3a4f21a9b39a367309bdf0abf0
+
+Unity adaptations: native glTF import, Generic Avatar, copied original
+transform curves and a Mecanim controller. Idle is configured to loop.
+The retained distribution camera has old coordinates and scale; a normalized
+glTF view origin is added for evaluation. Embedded maps are 1024x1024.
+The historical idle registration study retains the original authored arms,
+hides the modern weapon renderers, and places Shanhe's independently generated
+service rifle against a measured trigger/stock reference. Rigid carrier following
+does not inherit bone scale; authored idle arm poses and the downloaded GLB are unchanged.
+A separate runtime spatial study now adjusts the operating-arm pose through
+the original independent wrist-control root and limited shoulder-link rotation.
+It preserves segment lengths, finger local poses and authored hand orientation;
+copied source clips and the downloaded GLB are not edited. This is a disclosed
+pose adaptation, not a completed historical bolt/grip animation. Rotational
+handling, playback timing and historical stripper-clip contacts remain unfinished.
+The Unity bolt prefab now uses a persisted single-sided copy of the original
+arm material to avoid drawing sleeve interiors. Original texture maps are kept.
+Historical framing can explicitly move the complete viewmodel forward while
+compensating its view anchor; the default displacement remains zero. The
+310mm framing trial exposes cut edges and is not an approved final placement.
+This modern derivative is an evaluation/motion source, not a finished
+1931-1945 rifle, uniform, or approved historical stripper-clip reload.

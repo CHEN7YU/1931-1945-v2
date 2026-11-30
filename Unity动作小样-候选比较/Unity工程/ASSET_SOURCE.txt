@@ -1,0 +1,89 @@
+Human Soldier Animations FREE by Kevin Iglesias
+Source: https://kevdev.itch.io/human-soldier-animations-free
+Author's terms: https://www.keviniglesias.com/#license
+
+The pilot uses the author's original character, rifle, animations, demonstration
+controller, masks and Spine Proxy. The original Unity package was obtained on
+2026-11-26. Its recorded SHA-256 is:
+5A9F20FB075363C8B28A97C3360C3C93D9A6004AF6E5CAF7BCB1E852F6783B40
+
+The isolated rifle action pilot references the same package's
+`HumanM@Rifle_Aim01`, `HumanM@Rifle_Aim01_Shoot01`, and
+`HumanM@Rifle_Reload01` animation clips with the included `Shoots Upper Body`
+AvatarMask. The copied pilot Animator Controller references these source clips;
+it does not alter their FBX source files.
+The grenade pilot also references `HumanM@ThrowGrenade01_L` from this same
+package, using the existing upper-body mask; it does not alter the source FBX.
+
+These are not CC0 assets. Follow the author's terms and do not redistribute the
+source files as a separate asset pack, template, or public source bundle.
+
+The isolated soldier-action pilot also uses these two clips from the
+KinemIQ Free Game Animations CC0 pack:
+- `Run_sprint.fbx` for the dedicated sprint pilot.
+- `Move_get_up_from_the_ground.fbx` screened as a face-up ground-to-standing
+  motion, not the requested face-down prone recovery; it is not used by the
+  playable pilot. Its Unity Humanoid import maps Hips to the source `pelvis`
+  rather than the auto-selected stationary `root`; the original FBX is unchanged.
+KinemIQ release v1.0: https://github.com/Kinemiq/free-game-animations/releases/tag/v1.0
+The release README identifies the animations as CC0 1.0 and credits their source
+motion to the Universal Animation Library by Quaternius. The downloaded FBX
+archive SHA-256 is
+`4ECEA37E2117A762C8D2BE10C7E0F06D9C7C9005AF0F9CAA64C8CE5D424EFB0E`.
+The original archive is retained in session research files; only the two clips
+above were copied into the pilot project.
+
+The isolated recovery screening also evaluates source motion capture from the
+Open Motion Project by ACCAD / The Ohio State University:
+https://accad.osu.edu/research/motion-lab/mocap-system-and-data
+License: Creative Commons Attribution 3.0 Unported,
+https://creativecommons.org/licenses/by/3.0/
+The official `Male2_bvh.zip` archive has SHA-256
+`F30DC56F8557D4B9F1BD6B8B0C4218C076471DE0A9C1A20F3BC4A8B776CC14B1`.
+For screening only, `Male2_A10_LieToCrouch`, `Male2_B25_CrouchToWalk`
+and `Male2_D13_CrouchToReady` were converted from BVH to FBX in Blender,
+with centimeter-to-meter scale and 30 fps. They have not been accepted as
+compatible rifle actions or added to the playable pilot. Keep this attribution,
+the license link, and a description of adaptations with any use or distribution.
+
+The isolated recovery screening also evaluates Carnegie Mellon University
+Graphics Lab motion-capture trials `140_01` and `140_02`, described by CMU as
+"Get Up Face Down": https://mocap.cs.cmu.edu/search.php?subjectnumber=140
+CMU permits inclusion in commercially sold products but prohibits direct resale
+of the data, including converted data: https://mocap.cs.cmu.edu/
+The 2010 MotionBuilder-friendly BVH conversion by Bruce Hahne adds a reference
+T-pose and states that it imposes no additional restrictions:
+https://github.com/una-dinosauria/cmu-mocap/blob/master/READMEFIRST.txt
+The converted BVH files were obtained from that repository; their SHA-256
+hashes are:
+- `140_01`: `0E877369973888A526FC9230661AB53C12CD1A20023A71E0A3ABCC8C1507BBC5`
+- `140_02`: `280026527779F443AD02DCCF9232E914202E469D9A91908CA8561737FA7F1ED5`
+- `140_06`: `A4035318459AC8313C822FA8B6FBFC9FB873308A052EA410A67B26C679B16407`
+- `140_07`: `887E959672F854103229B6C14CEB40ED244BF92D61B6E0B70D02565B1C7DBD7B`
+For screening, the files were converted to FBX at 120 fps using CMU's published
+ASF/AMC unit scale; the artificial first reference pose is excluded from playback.
+An alternative local conversion bakes that reference pose into the bind pose.
+Trials 06 and 07 are same-performer idle recordings, not rifle motions. The
+imported five-second excerpt of 06 is also screened in reverse as an experimental
+crouch-to-stand; its original forward motion is standing-to-crouched. The long
+06 conversion's reimported duration differed by approximately 0.118 ms; a
+13-sample bone-distance comparison was close but is not exhaustive validation.
+None of these trials is accepted for the playable pilot: body/foot grounding,
+rifle handling, the runtime Spine Proxy and transitions still need work.
+CMU's suggested acknowledgement is: "The data used in this project was obtained
+from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217."
+
+The left/right turn FBX clips come from the same author's separate Human Basic
+Motions FREE package: https://kevdev.itch.io/basic-motions-free
+They were copied unchanged with their Unity metadata into the isolated pilot.
+`ProxyTurnClipBuilder` creates local derived `.anim`
+clips for the hybrid candidate: it replaces the Spine Proxy rotation curves in
+the root-motion clips with the matching in-place source curves while retaining
+the root turn. These generated clips are experiment-specific derivatives, not
+the original source clips; they remain local and are excluded from public
+distribution along with the source package.
+Candidate 1 uses the original in-place clips; candidate 2 uses the derived
+root-motion clips. The public source repository also omits CMU FBX files and
+ACCAD FBX derivatives bound to the restricted character, pending independent
+verification of their redistribution terms. Original ACCAD conversions and
+their attribution are retained separately.
