@@ -7,6 +7,7 @@
 .vs/
 bin/
 obj/
+__pycache__/
 *.csproj.user
 *.sln
 *.slnx
@@ -34,6 +35,19 @@ obj/
 **/KevinSoldierFree/*.fbx
 **/PalmStreetHeat/Motel/**/*.fbx
 **/CMU-140/*.fbx
+**/CMU-023/
+**/CMU-023.meta
+**/CMU-144/
+**/CMU-144.meta
+**/Tomazod-Demo/
+**/Tomazod-Demo.meta
+# Local-only imported test candidate; the upstream source is CC0.
+**/Mesh2Motion-CC0/
+**/Mesh2Motion-CC0.meta
+# The KinemIQ Studio Crawl_Exit export unexpectedly embeds mannequin meshes;
+# their standalone redistribution terms have not been verified.
+**/KinemIQ-CC0/Crawl_Exit*.fbx
+**/KinemIQ-CC0/Crawl_Exit*.fbx.meta
 
 # These are character-rigged derivatives, not the original CC BY motion files.
 **/ACCAD-CCBY-3/*-bound.fbx

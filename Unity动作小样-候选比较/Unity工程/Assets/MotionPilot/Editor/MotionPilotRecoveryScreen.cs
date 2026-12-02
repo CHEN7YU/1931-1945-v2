@@ -15,8 +15,45 @@ public static class MotionPilotRecoveryScreen
     private const string ScenePath = "Assets/MotionPilot/MotionPilot.unity";
     private const string ClipPath =
         "Assets/MotionPilot/ExternalAnimations/KinemIQ-CC0/Move_get_up_from_the_ground.fbx";
+    private const string KinemIQCrawlExitPath =
+        "Assets/MotionPilot/ExternalAnimations/KinemIQ-CC0/Crawl_Exit_KinemIQ_Studio_Unity.fbx";
+    private const string KinemIQCrawlExitCalibratedPath =
+        "Assets/MotionPilot/ExternalAnimations/KinemIQ-CC0/Crawl_Exit_Calibrated_TMP.fbx";
+    private const string KinemIQCrawlExitArmatureOnlyPath =
+        "Assets/MotionPilot/ExternalAnimations/KinemIQ-CC0/Crawl_Exit_ArmatureOnly_TMP.fbx";
     private const string AccadPrefix = "Assets/MotionPilot/ExternalAnimations/ACCAD-CCBY-3/";
     private const string CmuPrefix = "Assets/MotionPilot/ExternalAnimations/CMU-140/";
+    private const string CmuKneelPrefix = "Assets/MotionPilot/ExternalAnimations/CMU-023/";
+    private const string CmuKneelPath = CmuKneelPrefix + "23_03.fbx";
+    private const string CmuAgileLungePath =
+        "Assets/MotionPilot/ExternalAnimations/CMU-144/144_11-lunge-excerpt.fbx";
+    private const string CmuAlternateLungePath =
+        "Assets/MotionPilot/ExternalAnimations/CMU-144/144_17-lunge-excerpt.fbx";
+    private const string Mesh2MotionPronePath =
+        "Assets/MotionPilot/ExternalAnimations/Mesh2Motion-CC0/pistol-prone.fbx";
+    private const string TomazodPrefix = "Assets/MotionPilot/ExternalAnimations/Tomazod-Demo/";
+    private const string RocketboxPrefix = "Assets/MotionPilot/ExternalAnimations/Rocketbox-MIT/";
+    private const string OriginalSprintPath =
+        "Assets/MotionPilot/ExternalAnimations/Quaternius-CC0/UAL1_Standard.fbx";
+    private const string QuaterniusKneelClipName = "Armature|Fixing_Kneeling";
+    private const string RetargetedSprintPath =
+        "Assets/MotionPilot/ExternalAnimations/KinemIQ-CC0/Run_sprint.fbx";
+    private const string StylizedSprintPath =
+        "Assets/MotionPilot/ExternalAnimations/Tomazod-Demo/tactical-sprint-inplace.fbx";
+    private const string CrouchRisePath =
+        "Assets/MotionPilot/ExternalAnimations/Tomazod-Demo/crouch-to-stand-inplace.fbx";
+    private const string RocketboxCrouchInBakedPath =
+        "Assets/MotionPilot/ExternalAnimations/Rocketbox-MIT/f_crouch_in_baked_y.max.fbx";
+    private const string RocketboxCrouchOutBakedPath =
+        "Assets/MotionPilot/ExternalAnimations/Rocketbox-MIT/f_crouch_out_baked_y.max.fbx";
+    private const string RocketboxCrouchInBakedXzPath =
+        "Assets/MotionPilot/ExternalAnimations/Rocketbox-MIT/f_crouch_in_baked_xyz.max.fbx";
+    private const string RocketboxCrouchOutBakedXzPath =
+        "Assets/MotionPilot/ExternalAnimations/Rocketbox-MIT/f_crouch_out_baked_xyz.max.fbx";
+    private const string RocketboxCrouchInBakedAllPath =
+        "Assets/MotionPilot/ExternalAnimations/Rocketbox-MIT/f_crouch_in_baked_all.max.fbx";
+    private const string RocketboxCrouchOutBakedAllPath =
+        "Assets/MotionPilot/ExternalAnimations/Rocketbox-MIT/f_crouch_out_baked_all.max.fbx";
     private const string PilotIdlePath =
         "Assets/Kevin Iglesias/Human Animations/Animations/Male/Idles/HumanM@MilitaryIdle01.fbx";
     private const string PilotReadyTransitionPath =
@@ -33,6 +70,7 @@ public static class MotionPilotRecoveryScreen
     private const float ReturnIdleHold = 0.5f;
     private const float NextBlendLead = 0.4f;
     private const float NextBlendDuration = 0.8f;
+    private static readonly System.Random KneelVariantRandom = new System.Random();
 
     public static void Capture()
     {
@@ -61,11 +99,75 @@ public static class MotionPilotRecoveryScreen
             string rateValue = Environment.GetEnvironmentVariable("MOTION_RECOVERY_FRAME_RATE");
             string trimFirstFrame = Environment.GetEnvironmentVariable("MOTION_RECOVERY_TRIM_FIRST_FRAME");
             string reverseClip = Environment.GetEnvironmentVariable("MOTION_RECOVERY_REVERSE_CLIP");
+            string sourceEndValue = Environment.GetEnvironmentVariable("MOTION_RECOVERY_SOURCE_END");
+            string sourceFootIk = Environment.GetEnvironmentVariable("MOTION_RECOVERY_SOURCE_FOOT_IK");
+            string leftFootGround = Environment.GetEnvironmentVariable("MOTION_RECOVERY_LEFT_FOOT_GROUND");
+            string leftFootAnchor = Environment.GetEnvironmentVariable("MOTION_RECOVERY_LEFT_FOOT_ANCHOR");
+            string rightFootAnchor = Environment.GetEnvironmentVariable("MOTION_RECOVERY_RIGHT_FOOT_ANCHOR");
+            string footRotationAnchor = Environment.GetEnvironmentVariable("MOTION_RECOVERY_FOOT_ROTATION_ANCHOR");
+            string bothFootGround = Environment.GetEnvironmentVariable("MOTION_RECOVERY_BOTH_FOOT_GROUND");
+            string legEvidence = Environment.GetEnvironmentVariable("MOTION_RECOVERY_LEG_EVIDENCE");
+            string crouchRoundTrip = Environment.GetEnvironmentVariable("MOTION_RECOVERY_CROUCH_ROUND_TRIP");
+            string crouchMovingBlend = Environment.GetEnvironmentVariable("MOTION_RECOVERY_CROUCH_MOVING_BLEND");
+            string forwardPair = Environment.GetEnvironmentVariable("MOTION_RECOVERY_FORWARD_PAIR");
+            bool movingCrouchBlend = crouchMovingBlend == "1" || crouchMovingBlend == "early-return";
+            bool heldPairEntry = forwardPair == "shallow-entry-hold";
+            bool pairEntry = forwardPair == "shallow-entry" || heldPairEntry;
+            bool alignedCrouch = forwardPair == "shallow-aligned" || pairEntry;
+            bool bakedRotationCrouch = forwardPair == "shallow-all" || alignedCrouch;
+            bool bakedXzCrouch = forwardPair == "shallow-xyz" || bakedRotationCrouch;
+            bool pairedCrouch = forwardPair == "1" || forwardPair == "shallow" || bakedXzCrouch;
+            bool shallowCrouch = forwardPair == "shallow" || bakedXzCrouch;
             string nextPath = Environment.GetEnvironmentVariable("MOTION_RECOVERY_NEXT_CLIP");
             string nextSkipValue = Environment.GetEnvironmentVariable("MOTION_RECOVERY_NEXT_SKIP");
             string nextRootOffsetValue = Environment.GetEnvironmentVariable("MOTION_RECOVERY_NEXT_ROOT_Y");
             string stableIdle = Environment.GetEnvironmentVariable("MOTION_RECOVERY_STABLE_IDLE");
             string stepHeightValue = Environment.GetEnvironmentVariable("MOTION_RECOVERY_STEP_HEIGHT");
+            string stepAnchor = Environment.GetEnvironmentVariable("MOTION_RECOVERY_STEP_ANCHOR");
+            string groundMode = Environment.GetEnvironmentVariable("MOTION_RECOVERY_GROUND_MODE");
+            string groundPath = Environment.GetEnvironmentVariable("MOTION_RECOVERY_GROUND_OFFSETS");
+            string weaponMode = Environment.GetEnvironmentVariable("MOTION_RECOVERY_WEAPON_MODE");
+            string holdOverlay = Environment.GetEnvironmentVariable("MOTION_RECOVERY_HOLD_OVERLAY");
+            string aimShotScreen = Environment.GetEnvironmentVariable("MOTION_RECOVERY_KNEEL_AIM_SHOT");
+            string aimPoseSource = Environment.GetEnvironmentVariable("MOTION_RECOVERY_KNEEL_AIM_POSE");
+            string kneelExit = Environment.GetEnvironmentVariable("MOTION_RECOVERY_KNEEL_EXIT");
+            string agileFootIk = Environment.GetEnvironmentVariable("MOTION_RECOVERY_AGILE_FOOT_IK");
+            string agileKneeSupport = Environment.GetEnvironmentVariable("MOTION_RECOVERY_AGILE_KNEE_SUPPORT");
+            string kneelVariant = Environment.GetEnvironmentVariable("MOTION_RECOVERY_KNEEL_VARIANT");
+            string kneelSeed = Environment.GetEnvironmentVariable("MOTION_RECOVERY_KNEEL_SEED");
+            int selectedKneelVariant = -1;
+            if (!string.IsNullOrEmpty(kneelVariant))
+            {
+                if (kneelVariant != "random" || !string.IsNullOrEmpty(path) ||
+                    !string.IsNullOrEmpty(sourceEndValue) || !string.IsNullOrEmpty(agileFootIk) ||
+                    !string.IsNullOrEmpty(agileKneeSupport) || aimShotScreen != "hold-rise" ||
+                    (kneelExit != "walk" && kneelExit != "run"))
+                    throw new InvalidOperationException("Random knee screening requires an unselected clip and a complete walk or run exit.");
+                System.Random random = KneelVariantRandom;
+                if (!string.IsNullOrEmpty(kneelSeed))
+                {
+                    if (!int.TryParse(kneelSeed, NumberStyles.Integer, CultureInfo.InvariantCulture, out int seed))
+                        throw new InvalidOperationException("The knee screening seed must be an integer.");
+                    random = new System.Random(seed);
+                }
+                selectedKneelVariant = random.Next(2);
+                path = selectedKneelVariant == 0 ? CmuKneelPath : CmuAgileLungePath;
+                if (selectedKneelVariant == 0) sourceEndValue = "5.1";
+                else
+                {
+                    agileFootIk = "1";
+                    agileKneeSupport = "1";
+                }
+                Debug.LogFormat("RECOVERY KNEEL VARIANT: {0}, source {1}.",
+                    selectedKneelVariant == 0 ? "original" : "agile-experimental", path);
+            }
+            else if (!string.IsNullOrEmpty(kneelSeed))
+                throw new InvalidOperationException("The knee screening seed requires random variant selection.");
+            bool agileKneel = path == CmuAgileLungePath && !string.IsNullOrEmpty(aimShotScreen);
+            string collisionMode = Environment.GetEnvironmentVariable("MOTION_RECOVERY_COLLISION_MODE");
+            string collisionDraw = Environment.GetEnvironmentVariable("MOTION_RECOVERY_COLLISION_DRAW");
+            string sprintClip = Environment.GetEnvironmentVariable("MOTION_SCREEN_SPRINT_CLIP");
+            bool sprintScreen = !string.IsNullOrEmpty(sprintClip);
             if (string.IsNullOrEmpty(rootMode)) rootMode = "source";
             int rate = FrameRate;
             if (!string.IsNullOrEmpty(rateValue) &&
@@ -75,7 +177,9 @@ public static class MotionPilotRecoveryScreen
             bool isPilotIdle = path == PilotIdlePath;
             bool isPilotTransition = path == PilotReadyTransitionPath || path == PilotRelaxTransitionPath;
             bool returnToIdle = returnMode == "1" || returnMode == "controller";
-            if ((!IsExternalCandidatePath(path) && !isPilotIdle && !isPilotTransition) || string.IsNullOrEmpty(output) ||
+            if ((!IsExternalCandidatePath(path) && !isPilotIdle && !isPilotTransition &&
+                 !(sprintScreen && (path == OriginalSprintPath || path == RetargetedSprintPath))) ||
+                string.IsNullOrEmpty(output) ||
                 (proxyMode != "on" && proxyMode != "off") || (rootMode != "source" && rootMode != "pilot") ||
                 (!string.IsNullOrEmpty(returnMode) && !returnToIdle) ||
                 (!string.IsNullOrEmpty(captureAll) && captureAll != "1") ||
@@ -83,6 +187,101 @@ public static class MotionPilotRecoveryScreen
                 (!string.IsNullOrEmpty(reverseClip) && reverseClip != "1") ||
                 (!string.IsNullOrEmpty(stableIdle) && (stableIdle != "1" || returnMode != "controller")) ||
                 (!string.IsNullOrEmpty(stepHeightValue) && stableIdle != "1") ||
+                (!string.IsNullOrEmpty(stepAnchor) &&
+                 (stepAnchor != "1" || string.IsNullOrEmpty(stepHeightValue))) ||
+                (!string.IsNullOrEmpty(groundMode) && groundMode != "causal") ||
+                (groundMode == "causal" && !string.IsNullOrEmpty(groundPath)) ||
+                (!string.IsNullOrEmpty(weaponMode) && weaponMode != "measure" && weaponMode != "ground") ||
+                (weaponMode == "ground" && groundMode != "causal") ||
+                (!string.IsNullOrEmpty(holdOverlay) &&
+                 (holdOverlay != "1" && holdOverlay != "right" ||
+                  (weaponMode != "measure" && weaponMode != "ground") ||
+                  groundMode != "causal" || returnMode != "controller")) ||
+                (!string.IsNullOrEmpty(aimShotScreen) &&
+                 (aimShotScreen != "1" && aimShotScreen != "aim-only" && aimShotScreen != "hold-rise" ||
+                  (path != CmuKneelPath && path != CmuAgileLungePath) || proxyMode != "off" ||
+                  rootMode != "source" || returnMode != "controller" || groundMode != "causal" ||
+                  weaponMode != "measure" ||
+                  (path == CmuKneelPath && string.IsNullOrEmpty(sourceEndValue)) ||
+                  (path == CmuAgileLungePath && !string.IsNullOrEmpty(sourceEndValue)) ||
+                  legEvidence != "1" ||
+                  !string.IsNullOrEmpty(nextPath) ||
+                  !string.IsNullOrEmpty(trimFirstFrame) || !string.IsNullOrEmpty(collisionMode) ||
+                  reverseClip == "1" || sprintScreen)) ||
+                (!string.IsNullOrEmpty(aimPoseSource) &&
+                 (aimPoseSource != "shoot-ready" ||
+                  (aimShotScreen != "hold-rise" && aimShotScreen != "aim-only"))) ||
+                (!string.IsNullOrEmpty(kneelExit) &&
+                 (kneelExit != "walk" && kneelExit != "run" ||
+                  (aimShotScreen != "hold-rise" && aimPoseSource != "shoot-ready") ||
+                  stableIdle == "1")) ||
+                (!string.IsNullOrEmpty(agileFootIk) &&
+                 (agileFootIk != "1" || !agileKneel || groundMode != "causal")) ||
+                (!string.IsNullOrEmpty(agileKneeSupport) &&
+                 (agileKneeSupport != "1" || agileFootIk != "1")) ||
+                (!string.IsNullOrEmpty(collisionMode) &&
+                 (collisionMode != "free" && collisionMode != "wall" ||
+                  groundMode != "causal" || rootMode != "source" || sprintScreen)) ||
+                (!string.IsNullOrEmpty(collisionDraw) &&
+                 (collisionDraw != "1" || string.IsNullOrEmpty(collisionMode))) ||
+                (!string.IsNullOrEmpty(sourceEndValue) &&
+                 (path != CrouchRisePath && path != CmuKneelPath || returnMode != "controller" || sprintScreen ||
+                  reverseClip == "1" || !string.IsNullOrEmpty(nextPath))) ||
+                (!string.IsNullOrEmpty(sourceFootIk) &&
+                 (sourceFootIk != "1" ||
+                  (path != CrouchRisePath && path != Mesh2MotionPronePath) || returnMode != "controller" ||
+                  sprintScreen || reverseClip == "1" || !string.IsNullOrEmpty(nextPath))) ||
+                (!string.IsNullOrEmpty(leftFootGround) &&
+                 (leftFootGround != "1" || path != CrouchRisePath || returnMode != "controller" ||
+                  (string.IsNullOrEmpty(sourceEndValue) && crouchRoundTrip != "1") || groundMode != "causal" ||
+                  sourceFootIk == "1" || !string.IsNullOrEmpty(stepHeightValue) ||
+                  !string.IsNullOrEmpty(collisionMode) || sprintScreen ||
+                  reverseClip == "1" || !string.IsNullOrEmpty(nextPath))) ||
+                (!string.IsNullOrEmpty(leftFootAnchor) &&
+                 (leftFootAnchor != "1" || leftFootGround != "1")) ||
+                (!string.IsNullOrEmpty(rightFootAnchor) &&
+                 (rightFootAnchor != "1" || leftFootAnchor != "1" || crouchRoundTrip != "1")) ||
+                (!string.IsNullOrEmpty(footRotationAnchor) &&
+                 (footRotationAnchor != "1" || rightFootAnchor != "1")) ||
+                (!string.IsNullOrEmpty(bothFootGround) &&
+                 (bothFootGround != "1" || footRotationAnchor != "1")) ||
+                (!string.IsNullOrEmpty(legEvidence) &&
+                 (legEvidence != "1" ||
+                  (crouchRoundTrip != "1" && !pairedCrouch && !IsKinemIQCrawlExit(path) &&
+                   path != CmuKneelPath && path != CmuAgileLungePath))) ||
+                (!string.IsNullOrEmpty(crouchRoundTrip) &&
+                 (crouchRoundTrip != "1" || path != CrouchRisePath ||
+                  returnMode != "controller" || stableIdle != "1" || rootMode != "source" ||
+                  proxyMode != "off" || groundMode != "causal" || weaponMode != "ground" ||
+                  !string.IsNullOrEmpty(sourceEndValue) || !string.IsNullOrEmpty(sourceFootIk) ||
+                  !string.IsNullOrEmpty(collisionMode) ||
+                  !string.IsNullOrEmpty(stepHeightValue) ||
+                  !string.IsNullOrEmpty(trimFirstFrame) || !string.IsNullOrEmpty(nextPath) ||
+                  reverseClip == "1" || sprintScreen)) ||
+                (!string.IsNullOrEmpty(crouchMovingBlend) &&
+                 (!movingCrouchBlend || crouchRoundTrip != "1")) ||
+                (!string.IsNullOrEmpty(forwardPair) &&
+                 (!pairedCrouch || path != (bakedRotationCrouch ? RocketboxCrouchInBakedAllPath :
+                      bakedXzCrouch ? RocketboxCrouchInBakedXzPath :
+                      RocketboxCrouchInBakedPath) ||
+                  nextPath != (bakedRotationCrouch ? RocketboxCrouchOutBakedAllPath :
+                      bakedXzCrouch ? RocketboxCrouchOutBakedXzPath :
+                      RocketboxCrouchOutBakedPath) || returnMode != "controller" ||
+                  stableIdle != "1" || rootMode != "source" || proxyMode != "off" ||
+                  groundMode != "causal" || weaponMode != "ground" ||
+                  !string.IsNullOrEmpty(nextSkipValue) || !string.IsNullOrEmpty(nextRootOffsetValue) ||
+                  !string.IsNullOrEmpty(sourceEndValue) || !string.IsNullOrEmpty(sourceFootIk) ||
+                  !string.IsNullOrEmpty(collisionMode) || !string.IsNullOrEmpty(stepHeightValue) ||
+                  !string.IsNullOrEmpty(trimFirstFrame) || !string.IsNullOrEmpty(crouchRoundTrip) ||
+                  reverseClip == "1" || sprintScreen)) ||
+                (sprintScreen &&
+                 ((path != OriginalSprintPath || sprintClip != "Armature|Sprint_Loop") &&
+                  (path != RetargetedSprintPath || sprintClip != "Run_sprint") &&
+                  (path != StylizedSprintPath || sprintClip != "Scene") ||
+                  proxyMode != "off" || returnToIdle ||
+                  !string.IsNullOrEmpty(nextPath) || !string.IsNullOrEmpty(trimFirstFrame) ||
+                  !string.IsNullOrEmpty(reverseClip) || !string.IsNullOrEmpty(groundMode) ||
+                  !string.IsNullOrEmpty(groundPath))) ||
                 (!string.IsNullOrEmpty(nextPath) &&
                  (!IsExternalCandidatePath(nextPath) || reverseClip == "1" ||
                   proxyMode != "off" || rootMode != "source")) ||
@@ -93,13 +292,26 @@ public static class MotionPilotRecoveryScreen
             output = Path.GetFullPath(output);
             if (Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any())
                 throw new InvalidOperationException("The recovery screen output directory must be empty: " + output);
+            if (sprintScreen) ConfigureSprintScreenClip(path, sprintClip);
             AnimationClip clip = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>()
-                .SingleOrDefault(item => !item.name.StartsWith("__preview__", StringComparison.Ordinal));
-            if (clip == null || !clip.humanMotion || (!isPilotIdle && clip.isLooping) || clip.length <= 0f)
+                .SingleOrDefault(item => sprintScreen ? item.name == sprintClip :
+                    !item.name.StartsWith("__preview__", StringComparison.Ordinal));
+            if (clip == null || !clip.humanMotion ||
+                (sprintScreen ? !clip.isLooping : !isPilotIdle && clip.isLooping) ||
+                clip.length <= MotionPilotRecoveryRuntimeProbe.EndMargin)
                 throw new InvalidOperationException("The selected clip is not a valid Humanoid recovery or pilot idle.");
             if (trimFirstFrame == "1" && Mathf.Abs(clip.frameRate - 120f) > 0.01f)
                 throw new InvalidOperationException("The first-frame trim experiment requires a 120 Hz source clip.");
-            float sourceStart = trimFirstFrame == "1" ? 1f / 120f : 0f;
+            float sourceStart = crouchRoundTrip == "1" ?
+                MotionPilotRecoveryRuntimeProbe.CrouchStandingTime :
+                trimFirstFrame == "1" ? 1f / 120f : 0f;
+            float sourceEnd = shallowCrouch ? MotionPilotRecoveryRuntimeProbe.ShallowPairInEnd : clip.length;
+            if (!string.IsNullOrEmpty(sourceEndValue) &&
+                (!float.TryParse(sourceEndValue, NumberStyles.Float, CultureInfo.InvariantCulture, out sourceEnd) ||
+                 float.IsNaN(sourceEnd) || float.IsInfinity(sourceEnd) ||
+                 sourceEnd <= sourceStart + MotionPilotRecoveryRuntimeProbe.EndMargin ||
+                 sourceEnd > clip.length))
+                throw new InvalidOperationException("The recovery source end must be inside the selected clip.");
             AnimationClip returnClip = null;
             AnimationClip nextClip = null;
             RuntimeAnimatorController returnController = null;
@@ -110,13 +322,19 @@ public static class MotionPilotRecoveryScreen
                 (!float.TryParse(stepHeightValue, NumberStyles.Float, CultureInfo.InvariantCulture, out stepHeight) ||
                  float.IsNaN(stepHeight) || float.IsInfinity(stepHeight) || stepHeight <= 0f || stepHeight > 0.15f))
                 throw new InvalidOperationException("The experimental step height must be between zero and 0.15 meters.");
-            float duration = clip.length - sourceStart;
-            string plan = path + (sourceStart > 0f ? "|trim:1-of-120" : "") +
-                (reverseClip == "1" ? "|reverse" : "");
+            float duration = sprintScreen ? clip.length * 2f :
+                agileKneel ? MotionPilotRecoveryRuntimeProbe.AgileKneelDuration(sourceEnd) :
+                sourceEnd - sourceStart;
+            string plan = path + (trimFirstFrame == "1" ? "|trim:1-of-120" : "") +
+                (!string.IsNullOrEmpty(sourceEndValue) ?
+                    "|sourceEnd:" + sourceEnd.ToString("R", CultureInfo.InvariantCulture) : "") +
+                (reverseClip == "1" ? "|reverse" : "") +
+                (sprintScreen ? "|sprint:" + sprintClip + "|cycles:2" : "");
             if (!string.IsNullOrEmpty(nextPath))
             {
-                if (!float.TryParse(nextSkipValue, NumberStyles.Float, CultureInfo.InvariantCulture, out nextSkip) ||
-                    float.IsNaN(nextSkip) || float.IsInfinity(nextSkip) || nextSkip < 0f)
+                if (!pairedCrouch &&
+                    (!float.TryParse(nextSkipValue, NumberStyles.Float, CultureInfo.InvariantCulture, out nextSkip) ||
+                     float.IsNaN(nextSkip) || float.IsInfinity(nextSkip) || nextSkip < 0f))
                     throw new InvalidOperationException("The next clip requires a non-negative reverse-playback skip.");
                 if (!string.IsNullOrEmpty(nextRootOffsetValue) &&
                     (!float.TryParse(nextRootOffsetValue, NumberStyles.Float, CultureInfo.InvariantCulture, out nextRootOffset) ||
@@ -129,14 +347,56 @@ public static class MotionPilotRecoveryScreen
                     nextSkip >= nextClip.length || duration <= NextBlendLead ||
                     nextClip.length - nextSkip <= NextBlendDuration)
                     throw new InvalidOperationException("The next clip is not a suitable Humanoid sequence candidate.");
-                duration = duration - NextBlendLead + nextClip.length - nextSkip;
-                plan += "|next:" + nextPath + "|reverse|skip:" +
-                    nextSkip.ToString("R", CultureInfo.InvariantCulture) + "|rootY:" +
-                    nextRootOffset.ToString("R", CultureInfo.InvariantCulture) + "|lead:0.4|blend:0.8";
+                if (pairedCrouch)
+                {
+                    foreach (string pairPath in new[] { path, nextPath })
+                    {
+                        ModelImporter importer = AssetImporter.GetAtPath(pairPath) as ModelImporter;
+                        if (importer == null || importer.clipAnimations.Length != 1 ||
+                            !importer.clipAnimations[0].lockRootHeightY ||
+                            (bakedXzCrouch && !importer.clipAnimations[0].lockRootPositionXZ) ||
+                            (bakedRotationCrouch && !importer.clipAnimations[0].lockRootRotation))
+                            throw new InvalidOperationException("The forward pair requires its root motion baked into each pose.");
+                    }
+                    if (shallowCrouch && (sourceEnd >= clip.length ||
+                        MotionPilotRecoveryRuntimeProbe.ShallowPairOutStart >= nextClip.length))
+                        throw new InvalidOperationException("The shallow crouch cuts lie outside the source clips.");
+                    duration = MotionPilotRecoveryRuntimeProbe.ForwardPairSourceDuration(
+                        duration, nextClip.length, shallowCrouch);
+                    if (pairEntry)
+                        duration += MotionPilotRecoveryRuntimeProbe.ForwardPairEntryDelay(heldPairEntry);
+                    plan += "|next:" + nextPath + (shallowCrouch ?
+                        "|forward-pair-shallow-v1|in:29/30|out:53/60|ease:0.25" :
+                        "|forward-pair-v1") + "|hold:0.6|seam:0.3" +
+                        (bakedXzCrouch ? "|root-xz-baked" : "") +
+                        (bakedRotationCrouch ? "|root-rotation-baked" : "") +
+                        (alignedCrouch ? "|pair-foot-centroid-alignment" : "") +
+                        (pairEntry ? heldPairEntry ? "|entry:held" : "|entry:moving" : "");
+                }
+                else
+                {
+                    duration = duration - NextBlendLead + nextClip.length - nextSkip;
+                    plan += "|next:" + nextPath + "|reverse|skip:" +
+                        nextSkip.ToString("R", CultureInfo.InvariantCulture) + "|rootY:" +
+                        nextRootOffset.ToString("R", CultureInfo.InvariantCulture) + "|lead:0.4|blend:0.8";
+                }
             }
+            else if (crouchRoundTrip == "1")
+            {
+                if (clip.length <= MotionPilotRecoveryRuntimeProbe.CrouchStandingTime +
+                    MotionPilotRecoveryRuntimeProbe.EndMargin)
+                    throw new InvalidOperationException("The crouch round trip requires the complete source clip.");
+                nextClip = clip;
+                duration = MotionPilotRecoveryRuntimeProbe.CrouchRoundTripSourceDuration(
+                    clip.length, movingCrouchBlend);
+                plan += movingCrouchBlend ?
+                    "|crouch-round-trip-moving-blend-v1" : "|crouch-round-trip-v1";
+            }
+            float returnBlendLead = crouchMovingBlend == "early-return" ? 1.2f :
+                movingCrouchBlend ? 0.7f : ReturnBlendLead;
             if (returnToIdle)
             {
-                if (duration <= ReturnBlendLead)
+                if (duration <= returnBlendLead)
                     throw new InvalidOperationException("The recovery clip is too short for the return experiment.");
                 if (returnMode == "1")
                 {
@@ -153,16 +413,79 @@ public static class MotionPilotRecoveryScreen
                         throw new InvalidOperationException("The pilot's layered controller is missing.");
                     plan += "|controller:" + PilotControllerPath;
                 }
-                float idleHold = stableIdle == "1" ? 3f : ReturnIdleHold;
-                duration = duration - ReturnBlendLead + ReturnBlendDuration + idleHold;
-                plan += "|lead:0.4|blend:0.8|hold:" +
+                float idleHold = !string.IsNullOrEmpty(kneelExit) ? 2.5f :
+                    stableIdle == "1" ? 3f : ReturnIdleHold;
+                duration = duration - returnBlendLead + ReturnBlendDuration + idleHold;
+                plan += "|lead:" + returnBlendLead.ToString("R", CultureInfo.InvariantCulture) + "|blend:0.8|hold:" +
                     idleHold.ToString("R", CultureInfo.InvariantCulture) +
                     (stableIdle == "1" ? "|stable-idle" : "") +
-                    (stepHeight > 0f ? "|stepY:" + stepHeight.ToString("R", CultureInfo.InvariantCulture) : "");
+                    (stepHeight > 0f ? "|stepY:" + stepHeight.ToString("R", CultureInfo.InvariantCulture) : "") +
+                    (stepAnchor == "1" ? "|anchor:left-v2" : "");
             }
+            if (groundMode == "causal") plan += "|ground:causal-v1";
+            if (weaponMode == "ground") plan += "|weapon:ground";
+            if (sourceFootIk == "1") plan += "|source-foot-ik";
+            if (agileFootIk == "1") plan += "|agile-foot-ik:diagnostic-v1";
+            if (agileKneeSupport == "1") plan += "|agile-knee-support:diagnostic-v1";
+            if (leftFootGround == "1") plan += "|left-foot-ground-v1";
+            if (leftFootAnchor == "1") plan += "|left-foot-anchor-v1";
+            if (rightFootAnchor == "1") plan += "|right-foot-anchor-v1";
+            if (footRotationAnchor == "1") plan += "|foot-rotation-anchor-v1";
+            if (bothFootGround == "1")
+            {
+                plan += "|both-foot-ground-v1";
+                Debug.LogWarning("The two-foot ground solve is a rejected diagnostic experiment, not a gameplay motion.");
+            }
+            AnimationClip holdClip = null;
+            AvatarMask holdMask = null;
+            AnimationClip aimClip = null;
+            AnimationClip shootClip = null;
+            AvatarMask aimMask = null;
+            if (!string.IsNullOrEmpty(holdOverlay))
+            {
+                AnimatorController controller = returnController as AnimatorController;
+                AnimatorControllerLayer layer = controller == null ? null : controller.layers
+                    .SingleOrDefault(item => item.name == "Weapon Hold Arms");
+                AnimatorState state = layer == null || layer.stateMachine == null ? null :
+                    layer.stateMachine.states.Select(item => item.state)
+                        .SingleOrDefault(item => item.name == "Rifle");
+                holdClip = state == null ? null : state.motion as AnimationClip;
+                holdMask = holdOverlay == "right" ?
+                    AssetDatabase.LoadAssetAtPath<AvatarMask>(
+                        "Assets/Kevin Iglesias/Human Animations/Models/Avatar Masks/Arms/Human Arm Right Mask.mask") :
+                    layer == null ? null : layer.avatarMask;
+                if (holdClip == null || !holdClip.humanMotion || holdMask == null)
+                    throw new InvalidOperationException("The pilot rifle-hold pose or arms mask is missing.");
+                plan += holdOverlay == "right" ? "|hold:pilot-rifle-right-arm" : "|hold:pilot-rifle-arms";
+            }
+            if (!string.IsNullOrEmpty(aimShotScreen))
+            {
+                const string riflePath =
+                    "Assets/Kevin Iglesias/Human Animations/Animations/Male/Combat/Rifle/";
+                aimClip = AssetDatabase.LoadAllAssetsAtPath(riflePath + "HumanM@Rifle_Aim01.fbx")
+                    .OfType<AnimationClip>().SingleOrDefault(item => item.name == "HumanM@Rifle_Aim01");
+                shootClip = AssetDatabase.LoadAllAssetsAtPath(riflePath + "HumanM@Rifle_Aim01_Shoot01.fbx")
+                    .OfType<AnimationClip>().SingleOrDefault(item => item.name == "HumanM@Rifle_Aim01_Shoot01");
+                AnimatorController controller = returnController as AnimatorController;
+                AnimatorControllerLayer layer = controller == null ? null : controller.layers
+                    .SingleOrDefault(item => item.name == "Motion Pilot Combat");
+                aimMask = layer == null ? null : layer.avatarMask;
+                if (aimClip == null || !aimClip.humanMotion || shootClip == null || !shootClip.humanMotion ||
+                    aimMask == null)
+                    throw new InvalidOperationException("The pilot rifle aim, shot or combat mask is missing.");
+                plan += aimShotScreen == "hold-rise" ? "|kneel-aim-shot:hold-rise-v1" :
+                    aimShotScreen == "1" ? "|kneel-aim-shot:diagnostic-v1" :
+                    "|kneel-aim-only:diagnostic-v1";
+                if (agileKneel) plan += "|kneel-timing:agile-v1";
+            }
+            if (aimPoseSource == "shoot-ready") plan += "|kneel-aim-pose:shoot-ready-v1";
+            if (!string.IsNullOrEmpty(kneelExit)) plan += "|kneel-exit:" + kneelExit;
+            if (selectedKneelVariant >= 0)
+                plan += "|kneel-variant:random-" + selectedKneelVariant;
+            if (!string.IsNullOrEmpty(collisionMode)) plan += "|root-collision:" + collisionMode;
             GroundCalibration calibration = ReadGroundCalibration(
-                Environment.GetEnvironmentVariable("MOTION_RECOVERY_GROUND_OFFSETS"), plan, duration);
-            int count = Mathf.CeilToInt(duration * rate) + 1;
+                groundPath, plan, duration);
+            int count = MotionPilotRecoveryRuntimeProbe.SampleCount(duration, rate);
             float[] offsets = ResampleGroundOffsets(calibration, duration, rate, count);
 
             EditorSceneManager.OpenScene(ScenePath);
@@ -201,6 +524,28 @@ public static class MotionPilotRecoveryScreen
             runner.returnController = returnController;
             runner.stableIdle = stableIdle == "1";
             runner.stepHeight = stepHeight;
+            runner.stepAnchor = stepAnchor == "1";
+            runner.causalGround = groundMode == "causal";
+            runner.measureWeapon = !string.IsNullOrEmpty(weaponMode);
+            runner.includeWeaponInGround = weaponMode == "ground";
+            runner.holdClip = holdClip;
+            runner.holdMask = holdMask;
+            runner.aimClip = aimClip;
+            runner.shootClip = shootClip;
+            runner.aimMask = aimMask;
+            runner.aimFromShotPose = aimPoseSource == "shoot-ready";
+            runner.fireShot = aimShotScreen == "1" || aimShotScreen == "hold-rise";
+            runner.aimDuringRise = aimShotScreen == "hold-rise" ||
+                aimPoseSource == "shoot-ready" || agileKneel;
+            runner.agileKneel = agileKneel;
+            runner.agileFootIk = agileFootIk == "1";
+            runner.agileKneeSupport = agileKneeSupport == "1";
+            runner.selectedKneelVariant = selectedKneelVariant;
+            runner.exitMovement = kneelExit == "walk" ? MotionPilotMovement.ForwardWalk :
+                kneelExit == "run" ? MotionPilotMovement.ForwardRun : MotionPilotMovement.Idle;
+            runner.rifle = recorder == null ? null : recorder.rifle;
+            runner.collisionMode = collisionMode;
+            runner.drawCollisionWall = collisionDraw == "1";
             runner.clipPath = path;
             runner.output = output;
             runner.proxyEnabled = proxyMode == "on";
@@ -208,9 +553,24 @@ public static class MotionPilotRecoveryScreen
             runner.captureAll = captureAll == "1";
             runner.frameRate = rate;
             runner.sourceStart = sourceStart;
+            runner.sourceEnd = sourceEnd;
+            runner.applySourceFootIk = sourceFootIk == "1";
+            runner.groundLeftFoot = leftFootGround == "1";
+            runner.anchorGroundedLeftFoot = leftFootAnchor == "1";
+            runner.anchorRightFoot = rightFootAnchor == "1";
+            runner.anchorFootRotation = footRotationAnchor == "1";
+            runner.groundBothFeet = bothFootGround == "1";
+            runner.measureLegs = legEvidence == "1";
+            runner.crouchRoundTrip = crouchRoundTrip == "1";
+            runner.crouchMovingBlend = movingCrouchBlend;
+            runner.forwardPair = pairedCrouch;
+            runner.shallowPair = shallowCrouch;
+            runner.alignPair = alignedCrouch;
+            runner.pairEntry = pairEntry;
+            runner.heldPairEntry = heldPairEntry;
             runner.reverseClip = reverseClip == "1";
             runner.duration = duration;
-            runner.returnBlendLead = ReturnBlendLead;
+            runner.returnBlendLead = returnBlendLead;
             runner.returnBlendDuration = ReturnBlendDuration;
             runner.groundOffsets = offsets;
             runner.playback = playback;
@@ -388,11 +748,59 @@ public static class MotionPilotRecoveryScreen
         return path;
     }
 
+    private static bool IsKinemIQCrawlExit(string path)
+    {
+        return path == KinemIQCrawlExitPath || path == KinemIQCrawlExitCalibratedPath ||
+            path == KinemIQCrawlExitArmatureOnlyPath;
+    }
+
+    private static bool IsCmuCandidatePath(string path)
+    {
+        return path.StartsWith(CmuPrefix, StringComparison.Ordinal) ||
+            path.StartsWith(CmuKneelPrefix, StringComparison.Ordinal) ||
+            path == CmuAgileLungePath || path == CmuAlternateLungePath;
+    }
+
     private static bool IsExternalCandidatePath(string path)
     {
         return !string.IsNullOrEmpty(path) && !path.Contains("..") &&
-            (path.StartsWith(AccadPrefix, StringComparison.Ordinal) ||
-             path.StartsWith(CmuPrefix, StringComparison.Ordinal));
+            (IsKinemIQCrawlExit(path) ||
+             path == Mesh2MotionPronePath ||
+             path.StartsWith(AccadPrefix, StringComparison.Ordinal) ||
+             IsCmuCandidatePath(path) ||
+             path.StartsWith(TomazodPrefix, StringComparison.Ordinal) ||
+             path.StartsWith(RocketboxPrefix, StringComparison.Ordinal));
+    }
+
+    private static void ConfigureSprintScreenClip(string path, string clipName)
+    {
+        ModelImporter importer = AssetImporter.GetAtPath(path) as ModelImporter;
+        if (importer == null)
+            throw new InvalidOperationException("The sprint screening source is missing: " + path);
+        bool changed = false;
+        if (importer.animationType != ModelImporterAnimationType.Human ||
+            importer.avatarSetup != ModelImporterAvatarSetup.CreateFromThisModel)
+        {
+            importer.animationType = ModelImporterAnimationType.Human;
+            importer.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+            changed = true;
+        }
+        ModelImporterClipAnimation[] clips = importer.clipAnimations.Length == 0 ?
+            importer.defaultClipAnimations : importer.clipAnimations;
+        ModelImporterClipAnimation selected = clips.SingleOrDefault(item => item.name == clipName);
+        if (selected == null)
+            throw new InvalidOperationException("The sprint screening clip is missing: " + clipName +
+                "; available takes: " + string.Join(", ", clips.Select(item => item.name).ToArray()));
+        if (!selected.loopTime)
+        {
+            selected.loopTime = true;
+            importer.clipAnimations = clips;
+            changed = true;
+        }
+        if (changed) importer.SaveAndReimport();
+        if (!AssetDatabase.LoadAllAssetsAtPath(path).OfType<Avatar>()
+            .Any(item => item.isHuman && item.isValid))
+            throw new InvalidOperationException("The sprint screening source has no valid Humanoid avatar.");
     }
 
     private static void InspectGenericSourceCandidate()
@@ -582,11 +990,13 @@ public static class MotionPilotRecoveryScreen
             {
                 if (time == 0f)
                     graph.Evaluate(0f);
-                while (previousTime < time)
+                int steps = Mathf.CeilToInt((time - previousTime) * FrameRate);
+                float startTime = previousTime;
+                for (int step = 1; step <= steps; step++)
                 {
-                    float step = Mathf.Min(1f / FrameRate, time - previousTime);
-                    graph.Evaluate(step);
-                    previousTime += step;
+                    float nextTime = Mathf.Min(startTime + step / (float)FrameRate, time);
+                    graph.Evaluate(nextTime - previousTime);
+                    previousTime = nextTime;
                 }
                 foreach (HumanBodyBones bone in bones)
                 {
@@ -615,12 +1025,16 @@ public static class MotionPilotRecoveryScreen
         Directory.CreateDirectory(Path.Combine(output, "side"));
 
         string selectedClipPath = Environment.GetEnvironmentVariable("MOTION_RECOVERY_CLIP_PATH");
+        string selectedClipName = Environment.GetEnvironmentVariable("MOTION_RECOVERY_NAMED_CLIP");
         string expectedMotion = Environment.GetEnvironmentVariable("MOTION_RECOVERY_EXPECTED_MOTION");
         if (!string.IsNullOrEmpty(expectedMotion) && expectedMotion != "idle")
             throw new InvalidOperationException("The recovery screening expectation is invalid.");
         if (string.IsNullOrEmpty(selectedClipPath))
             selectedClipPath = ClipPath;
-        if (selectedClipPath != ClipPath && !IsExternalCandidatePath(selectedClipPath))
+        bool isQuaterniusKneel = selectedClipPath == OriginalSprintPath &&
+            selectedClipName == QuaterniusKneelClipName;
+        if ((selectedClipPath != ClipPath && !IsExternalCandidatePath(selectedClipPath) && !isQuaterniusKneel) ||
+            (!string.IsNullOrEmpty(selectedClipName) && !isQuaterniusKneel))
             throw new InvalidOperationException("The selected recovery candidate is outside the screening assets.");
         ModelImporter importer = AssetImporter.GetAtPath(selectedClipPath) as ModelImporter;
         if (importer == null)
@@ -632,8 +1046,9 @@ public static class MotionPilotRecoveryScreen
             importer.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
             importer.SaveAndReimport();
         }
-        bool isCmu = selectedClipPath.StartsWith(CmuPrefix, StringComparison.Ordinal);
-        bool hasCmuReferenceFrame = isCmu &&
+        bool isCmu = IsCmuCandidatePath(selectedClipPath);
+        bool hasCmuReferenceFrame = isCmu && selectedClipPath != CmuAgileLungePath &&
+            selectedClipPath != CmuAlternateLungePath &&
             !selectedClipPath.EndsWith("-tpose.fbx", StringComparison.Ordinal);
         string endFrameValue = Environment.GetEnvironmentVariable("MOTION_RECOVERY_END_FRAME");
         if (!string.IsNullOrEmpty(endFrameValue) && !hasCmuReferenceFrame)
@@ -666,14 +1081,20 @@ public static class MotionPilotRecoveryScreen
         string heightMode = Environment.GetEnvironmentVariable("MOTION_RECOVERY_HEIGHT_MODE");
         if (!string.IsNullOrEmpty(heightMode))
         {
-            if (selectedClipPath == ClipPath || isCmu || (heightMode != "feet" && heightMode != "bake"))
+            if (selectedClipPath == ClipPath || isCmu ||
+                (heightMode != "feet" && heightMode != "bake" && heightMode != "bake-xyz" &&
+                 heightMode != "bake-all"))
                 throw new InvalidOperationException("Unsupported recovery height-mode experiment.");
             ModelImporterClipAnimation[] settings = importer.defaultClipAnimations;
             if (settings.Length != 1)
                 throw new InvalidOperationException("Expected one imported recovery clip for the height experiment.");
             settings[0].keepOriginalPositionY = heightMode != "feet";
             settings[0].heightFromFeet = heightMode == "feet";
-            settings[0].lockRootHeightY = heightMode == "bake";
+            settings[0].lockRootHeightY = heightMode == "bake" || heightMode == "bake-xyz" ||
+                heightMode == "bake-all";
+            if (heightMode == "bake-xyz" || heightMode == "bake-all")
+                settings[0].lockRootPositionXZ = true;
+            if (heightMode == "bake-all") settings[0].lockRootRotation = true;
             importer.clipAnimations = settings;
             importer.SaveAndReimport();
         }
@@ -685,19 +1106,24 @@ public static class MotionPilotRecoveryScreen
         Avatar sourceAvatar = assets.OfType<Avatar>().SingleOrDefault(avatar => avatar.isValid && avatar.isHuman);
         if (sourceAvatar == null)
             throw new InvalidOperationException("Recovery candidate has no valid Humanoid source avatar.");
-        if (selectedClipPath == ClipPath)
+        if (selectedClipPath == ClipPath || selectedClipPath == Mesh2MotionPronePath)
             ConfigureSourcePelvis(importer, sourceAvatar);
         assets = AssetDatabase.LoadAllAssetsAtPath(selectedClipPath);
         sourceAvatar = assets.OfType<Avatar>().SingleOrDefault(avatar => avatar.isValid && avatar.isHuman);
         AnimationClip[] clips = assets.OfType<AnimationClip>()
             .Where(item => !item.name.StartsWith("__preview__", StringComparison.Ordinal)).ToArray();
-        AnimationClip clip = selectedClipPath == ClipPath ?
+        AnimationClip clip = isQuaterniusKneel ?
+            clips.SingleOrDefault(item => item.name == QuaterniusKneelClipName) :
+            selectedClipPath == ClipPath ?
             clips.SingleOrDefault(item => item.name == ClipName) :
             clips.SingleOrDefault();
-        if (sourceAvatar == null || clip == null || !clip.humanMotion || clip.isLooping || clip.length <= 0f)
+        if (sourceAvatar == null || clip == null || !clip.humanMotion || clip.isLooping ||
+            clip.length <= MotionPilotRecoveryRuntimeProbe.EndMargin)
             throw new InvalidOperationException("Recovery candidate is not a valid, non-looping Humanoid clip.");
         HumanBone sourceHips = sourceAvatar.humanDescription.human.Single(item => item.humanName == "Hips");
-        string expectedHips = selectedClipPath == ClipPath ? "pelvis" : "Hips";
+        string expectedHips = selectedClipPath == ClipPath || selectedClipPath == Mesh2MotionPronePath ||
+            isQuaterniusKneel ? "pelvis" :
+            selectedClipPath.StartsWith(RocketboxPrefix, StringComparison.Ordinal) ? "Bip01 Pelvis" : "Hips";
         if (sourceHips.boneName != expectedHips)
             throw new InvalidOperationException("The recovery source Hips mapping was not saved correctly.");
         Debug.LogFormat("RECOVERY SOURCE: {0}, clip {1}, Hips {2}, frame rate {3:F2}",
@@ -737,6 +1163,12 @@ public static class MotionPilotRecoveryScreen
         Transform rightUpperArm = RequireBone(animator, HumanBodyBones.RightUpperArm);
         Transform leftFoot = RequireBone(animator, HumanBodyBones.LeftFoot);
         Transform rightFoot = RequireBone(animator, HumanBodyBones.RightFoot);
+        bool measureFootAngles = IsKinemIQCrawlExit(selectedClipPath) ||
+            selectedClipPath == CmuAgileLungePath || selectedClipPath == CmuAlternateLungePath;
+        Transform leftKnee = measureFootAngles ? RequireBone(animator, HumanBodyBones.LeftLowerLeg) : null;
+        Transform rightKnee = measureFootAngles ? RequireBone(animator, HumanBodyBones.RightLowerLeg) : null;
+        Transform leftToes = measureFootAngles ? RequireBone(animator, HumanBodyBones.LeftToes) : null;
+        Transform rightToes = measureFootAngles ? RequireBone(animator, HumanBodyBones.RightToes) : null;
         MotionPilotTurnRootMotion turnMotion = animator.GetComponent<MotionPilotTurnRootMotion>();
         if (turnMotion != null)
             UnityEngine.Object.DestroyImmediate(turnMotion);
@@ -774,8 +1206,8 @@ public static class MotionPilotRecoveryScreen
             for (int index = 0; index < skins.Length; index++)
             {
                 SkinnedMeshRenderer skin = skins[index];
-                leftFootVertices[index] = MotionPilotRecoveryRuntimeProbe.FootVertexMask(skin, leftFoot);
-                rightFootVertices[index] = MotionPilotRecoveryRuntimeProbe.FootVertexMask(skin, rightFoot);
+                leftFootVertices[index] = MotionPilotRecoveryRuntimeProbe.WeightedBoneVertexMask(skin, leftFoot);
+                rightFootVertices[index] = MotionPilotRecoveryRuntimeProbe.WeightedBoneVertexMask(skin, rightFoot);
                 leftVertexCount += leftFootVertices[index].Count(item => item);
                 rightVertexCount += rightFootVertices[index].Count(item => item);
                 originalRendering[index] = skin.forceRenderingOff;
@@ -810,7 +1242,9 @@ public static class MotionPilotRecoveryScreen
                 "left_foot_x,left_foot_y,left_foot_z,right_foot_x,right_foot_y,right_foot_z," +
                 "torso_normal_x,torso_normal_y,torso_normal_z,skin_min_y,skin_max_y," +
                 "left_foot_mesh_min_y,right_foot_mesh_min_y,ground_offset_y\n");
-            int count = Mathf.CeilToInt(clip.length * FrameRate) + 1;
+            StringBuilder footAngles = measureFootAngles ?
+                new StringBuilder("frame,time,left_shin_foot_angle_deg,right_shin_foot_angle_deg\n") : null;
+            int count = MotionPilotRecoveryRuntimeProbe.SampleCount(clip.length, FrameRate);
             float[] groundOffsets = ReadGroundOffsets(
                 Environment.GetEnvironmentVariable("MOTION_RECOVERY_GROUND_OFFSETS"), selectedClipPath, count, clip.length);
             float minimumHeadHeight = float.PositiveInfinity;
@@ -859,6 +1293,18 @@ public static class MotionPilotRecoveryScreen
                 if (torsoNormal.sqrMagnitude < 0.000001f)
                     throw new InvalidOperationException("The torso orientation could not be measured.");
                 torsoNormal.Normalize();
+                if (footAngles != null)
+                {
+                    Vector3 leftShin = leftKnee.position - leftFoot.position;
+                    Vector3 rightShin = rightKnee.position - rightFoot.position;
+                    Vector3 leftShoe = leftToes.position - leftFoot.position;
+                    Vector3 rightShoe = rightToes.position - rightFoot.position;
+                    if (leftShin.sqrMagnitude < 0.000001f || rightShin.sqrMagnitude < 0.000001f ||
+                        leftShoe.sqrMagnitude < 0.000001f || rightShoe.sqrMagnitude < 0.000001f)
+                        throw new InvalidOperationException("The shin or foot direction could not be measured.");
+                    footAngles.AppendFormat(CultureInfo.InvariantCulture, "{0},{1:F5},{2:F3},{3:F3}\n",
+                        frame, time, Vector3.Angle(leftShin, leftShoe), Vector3.Angle(rightShin, rightShoe));
+                }
                 evidence.AppendFormat(CultureInfo.InvariantCulture,
                     "{0},{1:F5},{2:F5},{3:F5},{4:F5},{5:F5},{6:F5},{7:F5},{8:F5}," +
                     "{9:F5},{10:F5},{11:F5},{12:F5},{13:F5},{14:F5}," +
@@ -879,6 +1325,8 @@ public static class MotionPilotRecoveryScreen
             if (expectedMotion != "idle" && maximumHeadHeight - minimumHeadHeight < 0.05f)
                 throw new InvalidOperationException("The target Humanoid pose did not visibly change during sampling.");
             File.WriteAllText(Path.Combine(output, "recovery-evidence.csv"), evidence.ToString());
+            if (footAngles != null)
+                File.WriteAllText(Path.Combine(output, "foot-angle-evidence.csv"), footAngles.ToString());
             Debug.LogFormat("RECOVERY SCREEN: {0} frames, {1:F3} seconds, head height range {2:F3} m.",
                 count, clip.length, maximumHeadHeight - minimumHeadHeight);
         }
@@ -910,7 +1358,9 @@ public static class MotionPilotRecoveryScreen
     {
         int rate = FrameRate;
         if (string.IsNullOrEmpty(path))
-            return new GroundCalibration { offsets = new float[Mathf.CeilToInt(clipLength * rate) + 1], rate = rate };
+            return new GroundCalibration {
+                offsets = new float[MotionPilotRecoveryRuntimeProbe.SampleCount(clipLength, rate)], rate = rate
+            };
         string[] lines = File.ReadAllLines(path);
         if (lines.Length < 2)
             throw new InvalidOperationException("The ground-offset evidence is missing its header.");
@@ -924,7 +1374,7 @@ public static class MotionPilotRecoveryScreen
                 throw new InvalidOperationException("The ground-offset evidence has an invalid sampling rate.");
             header++;
         }
-        int count = Mathf.CeilToInt(clipLength * rate) + 1;
+        int count = MotionPilotRecoveryRuntimeProbe.SampleCount(clipLength, rate);
         if (lines.Length != count + header + 1 || lines[header] != "frame,time,offset_y")
             throw new InvalidOperationException("The ground-offset evidence has the wrong header or frame count.");
         float[] offsets = new float[count];

@@ -7,5 +7,6 @@
   <ItemGroup>
     <Compile Include="..\..\Assets\MotionPilot\MotionPilotInput.cs" Link="MotionPilotInput.cs" />
     <Compile Include="..\..\Assets\MotionPilot\MotionPilotPlayback.cs" Link="MotionPilotPlayback.cs" />
+    <Compile Include="..\..\Assets\MotionPilot\MotionPilotKneelAction.cs" Link="MotionPilotKneelAction.cs" />
   </ItemGroup>
 </Project>

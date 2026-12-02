@@ -30,7 +30,7 @@ public sealed class MotionPilotHud : MonoBehaviour
             };
         }
 
-        GUILayout.BeginArea(new Rect(12f, 12f, 720f, 300f), GUI.skin.box);
+        GUILayout.BeginArea(new Rect(12f, 12f, 720f, 440f), GUI.skin.box);
         GUILayout.Label("持枪移动小样", titleStyle);
         GUILayout.Label("当前转向：" + CandidateLabel(playback.TurnCandidate) +
             "；按 1 / 2 切换候选（切换后回到起点）", hintStyle);
@@ -44,6 +44,11 @@ public sealed class MotionPilotHud : MonoBehaviour
         GUILayout.Label("A / D 或 ← / → 转向；松开停止；先点击游戏画面", hintStyle);
         GUILayout.Label("按住鼠标右键举枪瞄准；瞄准时左键单发；R 装填", hintStyle);
         GUILayout.Label("停步并放下步枪后按 G：左手投掷动作（无手雷道具）", hintStyle);
+        GUILayout.Label("停步并放下步枪后按 K：随机播放单膝瞄准射击与起身（原版 / 快速版）", hintStyle);
+        if (playback.kneelAction != null && playback.kneelAction.SelectedVariant >= 0)
+            GUILayout.Label("最近单膝变体：" +
+                (playback.kneelAction.SelectedVariant == 0 ? "原版" : "快速实验版") +
+                (playback.kneelAction.IsActive ? "（动作中）" : ""), hintStyle);
         Vector3 position = playback.subject.position;
         GUILayout.Label("状态：" + MovementLabel(playback.CurrentMovement) +
             (Application.isFocused ? "" : "（未聚焦）") +

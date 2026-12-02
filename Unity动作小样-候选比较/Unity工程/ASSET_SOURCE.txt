@@ -33,6 +33,124 @@ archive SHA-256 is
 The original archive is retained in session research files; only the two clips
 above were copied into the pilot project.
 
+For isolated prone-recovery screening, `Crawl_Exit_KinemIQ_Studio_Unity.fbx`
+is a separate anonymous KinemIQ Studio export of `Crawl_Exit`, not part of the
+v1.0 archive above. The publisher identifies the underlying Quaternius Universal
+Animation Library motion as CC0 1.0, retargeted to its character and resampled
+to 30 fps:
+https://kinemiq.app/animations/crawl-exit/
+https://kinemiq.app/studio/data/catalog.json
+The FBX was exported using the Unity Humanoid preset at 30 fps. Despite the
+publisher describing this preset as having no character model, inspection
+found two embedded skinned mannequin meshes (13,025 and 19,027 vertices).
+The animation's CC0 statement does not establish the meshes' redistribution
+terms. The export and its byte-identical local import variants are excluded
+from the public source tree until those terms are verified or the meshes are
+removed in a separately validated derivative.
+Studio foot lock and its default hit-reaction explosiveness were disabled
+before exporting; this is a Studio-produced derivative, not an untouched
+original Quaternius file. The unchanged exported FBX has SHA-256
+`32BFDDDFB1ACDF63F3AB81CE7A58E466A2B6DB50A908EE1A088D654EDFBF4D0E`.
+Only the first of four requested separate exports was granted anonymously;
+the remaining three required an account and were not downloaded. No user
+character or other project asset was uploaded. This is a screening candidate,
+not an accepted or gameplay-integrated motion.
+The local `Crawl_Exit_Calibrated_TMP.fbx` is byte-identical to this export.
+Its Unity import metadata substitutes the source's final standing foot rotations
+as an experimental reference; this is not a verified canonical rest pose and
+the motion is still unaccepted. Both files and their metadata are Git-ignored.
+
+For local screening, `Crawl_Exit_ArmatureOnly_TMP.fbx` is a separately exported
+derivative of the KinemIQ Studio file above, not the untouched Quaternius source.
+Blender reimport found one armature and zero mesh datablocks. At 121 integer and
+half-frame samples, 52 matching bones differed from the Studio export by at
+most 0.0085 mm in position and 0.00044 degrees in rotation. On the Unity target
+avatar, the original and derivative differed by at most 1.36 mm over six sampled
+bone positions at 30 Hz; a 120 Hz replay reached 2.40 mm over seven positions
+and 0.225 degrees over the recorded spine/left-foot rotations. This does not
+validate every bone, continuous motion, support or weapon handling. The
+mannequin meshes are absent, but the motion's CC0 statement alone does not
+establish redistribution terms for the exported skeleton or other derived
+elements. This derivative and its metadata remain Git-ignored, are unaccepted,
+and are not integrated in gameplay.
+Derivative SHA-256:
+`B5665BD42F338C255AAC270A7D6713586A001DECF0F6BB083BFDBE1445D542E1`.
+
+A further local reference-skeleton experiment is retained only in session files:
+`crawl-exit-standing-reference-trial-v2.fbx`, SHA-256
+`38EB15B79076880AE547CDECCC35944E7D88A4BE99926B2A9AB962E0875A293D`.
+It rebakes the same Studio motion on a skeleton whose reference is the source's
+final standing sample. This is not a verified canonical rest pose or the
+original Quaternius rig. Frame 0 is an added reference; the original 61 samples
+occupy frames 1-61 at 30 Hz, and the Unity trial trims to those frames (2 seconds).
+Reimport preserves all 52 source bone world positions within 0.0056 mm and
+rotations within the calculation's precision. No mannequin meshes are exported;
+the same unresolved derived-skeleton redistribution limitation still applies.
+The experimental Unity import was removed after 30/120 Hz comparison. Flatter
+feet do not resolve the larger required body lift, rifle-ground clipping or
+unverified support; it is not an accepted or gameplay-integrated armed recovery.
+
+The isolated sprint screening also uses `UAL1_Standard.fbx` from the free
+Standard edition of the Universal Animation Library by Quaternius:
+https://quaternius.com/packs/universalanimationlibrary.html
+The author and the included license identify the pack as CC0 1.0:
+https://creativecommons.org/publicdomain/zero/1.0/
+The downloaded Standard archive has SHA-256
+`CC73FC4E495B82958207316596317A3F40B9FA38065BDE1027937452DA537724`;
+the unchanged FBX has SHA-256
+`21B32D912DA3CB93426D974FB945E86F5B2E86970ACD2CE89905E0FBF9F1DCC2`.
+Its `Armature|Sprint_Loop` is a screening candidate only; it has not passed
+grounding or rifle-posture review and is not used by the playable pilot.
+
+The isolated screens also examine the free 20-animation demo of Tomazod's
+Ultimate Animation Library:
+https://store.godotengine.org/asset/fabbio-mendoza/ultimate-animation-library/
+The publisher's custom license permits modification and use in finished
+commercial projects, with optional attribution, but prohibits standalone
+redistribution of the pack or animation files. It is not CC0. The archive's
+SHA-256 is
+`23FDE6B738171D479D7DCA4676C88181F5B0C149EE0A6DA369C8ADF813A90D15`;
+the in-place GLB's SHA-256 is
+`0AA513B4217993A6806423F60CC8768AA2F8070A7CC9DDEF98985C07F72BB05D`.
+The same unchanged GLB's `007_Military_Shooter_Realistic_prone_low_crawl`
+was screened directly on its source mannequin in four discrete poses at
+frames 1, 80, 160 and 240 at 60 fps. The supplied demo includes no prop;
+the sampled character is head-down with free hands in a crawl posture, not
+a forward-facing shouldered rifle aim or fire. This source-only screen does
+not evaluate the full motion, target retargeting, contact or a rise transition.
+No new clip was imported or integrated into the Unity project.
+The locally converted, single-clip FBX files are:
+- `006_Military_Shooter_Realistic_cover_crouch_to_stand_fire`:
+  `64F9E08CADB303A8A13A433CF2AFD85497A49CED84DCF9D68C97D8A93317E22E`.
+- `075_Military_Shooter_Stylized_tactical_sprint_low_ready`:
+  `B1D6B19ED342784D608583240B78B97C7ABC7C206CF283F63ED426080A88FFE4`.
+The two FBX files were baked from the in-place GLB at 60 fps in Blender for
+local screening only and are excluded from the public source tree. Comparing
+17 bone positions at the original 60 Hz samples after FBX reimport found
+maximum differences of approximately 0.0138 mm and 0.0127 mm respectively;
+this is not a rotation or subframe validation. Props are not included in the
+demo, and neither clip has passed the pilot's foot or rifle-hold review.
+The Godot listing discloses AI assistance, while the publisher's itch.io page
+marks the product as using no generative AI; their descriptions conflict and
+the production method has not been independently established.
+
+The isolated screens also examine the Microsoft Rocketbox animation files
+`f_crouch_in.max.fbx` and `f_crouch_out.max.fbx` from:
+https://github.com/microsoft/Microsoft-Rocketbox/tree/master/Assets/Animations/all_animations_max_motextr_static
+The repository is MIT-licensed, Copyright (c) 2020 Microsoft:
+https://github.com/microsoft/Microsoft-Rocketbox/blob/master/LICENSE.md
+The unchanged FBX SHA-256 values are respectively
+`94A800B5E0BAFB47B021C15DEA280959D349CBB7649C0901E57BF1823BB014A7` and
+`08140561CE4430899AB491E972F84FE8C026A4CC3521214FCE225E2C4B913C25`.
+Both are unarmed female-source transitions. They are screening inputs only,
+not accepted rifle motions or gameplay integrations; retain the MIT notice
+with any copies or substantial portions.
+The `_baked_y`, `_baked_xyz`, and `_baked_all` copies are byte-identical to
+their respective original FBX files. Their separate Unity ModelImporter
+settings bake root Y, root XYZ, or root XYZ and rotation into the Humanoid
+poses for controlled comparisons. These import variants do not supply a
+collision-safe root handoff or an armed animation.
+
 The isolated recovery screening also evaluates source motion capture from the
 Open Motion Project by ACCAD / The Ohio State University:
 https://accad.osu.edu/research/motion-lab/mocap-system-and-data
@@ -73,6 +191,314 @@ rifle handling, the runtime Spine Proxy and transitions still need work.
 CMU's suggested acknowledgement is: "The data used in this project was obtained
 from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217."
 
+On 2026-12-02, the official CMU gun-keyword index was checked for a source
+that might supply actual armed motion rather than another unarmed rise:
+https://mocap.cs.cmu.edu/search.php?subjectnumber=%25&motion=gun
+It lists `79_96` and `80_03` as "shooting a gun", plus `139_05` as "Pulling a Gun".
+Rifle/military keyword queries returned no results; this does not establish
+database-wide absence. The original `79_96.mpg` and `80_03.mpg` previews were
+obtained from CMU under the terms above, without registration or payment.
+Twenty evenly sampled frames per preview show standing gestures and no visible
+long rifle; no sampled prone/fire/rise chain was found. These low-resolution,
+discrete source frames are not exhaustive validation. No animation, skeleton
+or model was downloaded, converted or imported. Source URLs, preview hashes,
+duration/dimensions and inspected contact sheets are retained in session
+`files\cmu-gun-source-screen-20261202-v1`; the previews are not our game output.
+
+The isolated single-knee screen additionally examines CMU trial `23_03`,
+described as one subject kneeling to comfort another:
+https://mocap.cs.cmu.edu/search.php?subjectnumber=23&trinum=3
+It is an unarmed human-interaction recording, not a rifle action. The same CMU
+commercial-product/direct-resale terms and Bruce Hahne conversion information
+above apply. The 120 Hz BVH SHA-256 is
+`EAA0A560E6023BEAF33DE4C629D198CEB93F3FAF02E65F7D4A2C34E7A3CC6DEC`.
+For local screening it was converted from BVH to FBX in Blender using CMU's
+ASF/AMC unit scale; the FBX SHA-256 is
+`C628EF262AF110B6386FCE74A3A12DCA35025B352D6E91E7FF5C6ECEF9A7CB1E`.
+The synthetic reference frame is excluded from Unity playback. Thirteen sampled
+poses and 6,045 pairwise bone-distance comparisons after FBX reimport differed
+by at most 0.0257 mm; this does not validate rotations or intermediate frames.
+The source and converted FBX remain excluded from Git. A local upper-body
+aim/shot overlay and the unarmed rise are diagnostic only: knee and foot
+support, rifle handling, locomotion handoffs and collision are not accepted.
+
+The existing Quaternius Standard FBX above also contains
+`Armature|Fixing_Kneeling`. It depicts an unarmed kneeling repair gesture and
+returns to standing; it is not a kneeling rifle-aim or rifle-fire action.
+Its target-avatar screen is not accepted for this request.
+
+The isolated single-knee variation screen additionally evaluates CMU subject
+144 trials `144_11` ("Left_Lunges") and `144_17` ("Lunges"):
+https://mocap.cs.cmu.edu/search.php?subjectnumber=144
+These are unarmed exercise recordings, not rifle actions. The CMU commercial
+product/direct-resale terms and Bruce Hahne BVH conversion information above
+also apply. BVH and locally converted FBX SHA-256 values are:
+- `144_11.bvh`: `78E8620C42B29D27E05B478E5B3C81763679E401E4D5B1538F477D54722505A9`
+- `144_11-lunge-excerpt.fbx`: `3BD77E106B06F114D3321D764D8EC41D415137FBEE981D7B9E5A78C20EC6BA89`
+- `144_17.bvh`: `3FD710ECE753116BA23EE6709CC24DC526DE268842DA5942A6925A02A15D2DC3`
+- `144_17-lunge-excerpt.fbx`: `FD543DD0050F81756B4700A2AB29FC4EC54C3C8ED5FCC74FEB8311E7121D9746`
+The excerpts cover source seconds 5.45–7.85 and 5.95–8.35 respectively; both
+were baked at 120 fps in Blender using CMU's ASF/AMC unit scale. For each,
+13 sampled poses yielded 6,045 pairwise bone-distance comparisons after FBX
+reimport; the maximum differences were 0.0701 mm and 0.0825 mm respectively.
+This does not validate rotations or intermediate frames. Both FBX files and
+their Unity import metadata are excluded from Git.
+
+The `144_11` experiment layers the Kevin Iglesias rifle aim and shot over the
+unarmed motion, accelerates the entry, eases into a slower low posture for
+firing, and uses diagnostic foot IK and torso lowering in the isolated Editor
+replay. It is not a source rifle animation or a gameplay integration. The
+`144_17` excerpt was also screened,
+but its uncorrected target mesh reached about 17.5 cm below the flat floor and
+was not selected. Neither excerpt has passed human review of support, grip,
+weapon/body intersections or movement transitions.
+
+For isolated prone screening, Mesh2Motion's `Pistol_Prone` was examined from
+the public repository at commit `5f5b23426cca0de00093cd6ac81797cf95644278`:
+https://github.com/Mesh2Motion/mesh2motion-assets
+The repository root license at that revision is CC0 1.0:
+https://github.com/Mesh2Motion/mesh2motion-assets/blob/5f5b23426cca0de00093cd6ac81797cf95644278/LICENSE
+The source `animation-human-pistol-prone.blend` has SHA-256
+`35B02C727184D179859D0D6B23317BDB265C3B8A01B79B52714365EAA9B42CB3`;
+the linked `rig-human.blend` has SHA-256
+`552EC5561B938E289BB7B234A3767984A2E5BA72745B9373699C7965961D9163`.
+The locally baked armature-only `pistol-prone.fbx` has SHA-256
+`D75C9FDD92BE0D5F5EF58B6D778D0676CF68D85B450C91799B04F7772149780A`.
+It is a pistol pose, not a rifle-fire or standing-up chain. In the uncorrected
+target-avatar screen the body mesh reached approximately 37.5 cm below the
+flat floor. The candidate and its Unity metadata remain excluded from Git;
+it has not been accepted or integrated.
+
+A separate reference-skeleton export trial on 2026-12-01 is retained only in
+session files as `pistol-prone-reference-frame-trial-v2.fbx`, SHA-256
+`56212F7897F46B93776BF38115A6E142E6D7318E1F80BA68802EA627C46CC291`.
+It uses the same CC0 sources, prepends a standing rest frame, and retains the
+original 61 animation samples at 24 Hz after that frame. Unity screening
+trims to frames 1-61; the reference frame must not be played as prone motion.
+Blender round-trip checks cover all 66 deform bones over all 61 source frames:
+maximum world position error approximately 0.0011 mm; rotation differences
+within the calculation's precision. The previous FBX reimports with a prone
+default skeleton instead of the original standing rest skeleton. The new
+trial improves target head orientation but still has rifle intersections,
+lacks a rifle-fire/get-up chain, and is not accepted. The original imported
+source is unchanged; the temporary trial import and scripts were removed.
+
+## Publicly previewed action leads (not downloaded)
+
+On 2026-11-30, the following Cosindra MotionSmith pages were reviewed as
+possible source clips:
+- Kneeling rifle aim: https://cosindra.ai/motionsmith/motions/kneel-aim-rifle
+- Rifle firing: https://cosindra.ai/motionsmith/motions/rifle-fire
+- Rise from one knee to a crouch:
+  https://cosindra.ai/motionsmith/motions/kneel-left-to-crouch
+- Rise from crouch to standing:
+  https://cosindra.ai/motionsmith/motions/crouch-to-stand
+- Rifle aim walk: https://cosindra.ai/motionsmith/motions/rifle-aim-walk
+- Rifle run: https://cosindra.ai/motionsmith/motions/rifle-run
+- Prone lookout idle: https://cosindra.ai/motionsmith/motions/prone-lookout-idle
+- Face-down get-up: https://cosindra.ai/motionsmith/motions/get-up-front
+
+The pages describe UE5 Manny-skeleton animation files and state that the
+motions may be used commercially without attribution, including on the free
+plan. Downloading requires a free account. No account was created, no download
+or character upload was attempted, and no files were added to the repository.
+These are separate generated-motion clips, not verified continuous action
+chains; the kneel-rise clip ends in a crouch. The prone lookout preview shows
+an unarmed character propped on both forearms, while the face-down get-up
+pushes up with both hands. Only the kneeling-aim and prone-lookout previews
+were visually inspected. Their support, weapon handling, transitions, and
+runtime retargeting on the pilot character remain unverified. No complete
+forward-facing prone rifle aim/fire/rise chain was identified. Do not treat
+these leads as accepted or gameplay-integrated assets.
+
+On 2026-12-01, Ailive's Rifle Animation Pack on Fab was identified as a
+potential partial source for prone rifle fire:
+https://www.fab.com/listings/7ef10d0f-e098-41e1-b66e-77f98bcba885
+The listing describes seven full-body motion-captured clips on UE5 Manny,
+including `Fires_a_Rifle_in_Prone_Position` and `Prone_Rifles_Shooting`,
+and lists FBX. It does not list a prone-to-standing or walking/running chain.
+Its structured product metadata showed EUR 2.74; final price, tax, license
+selection and permission for the intended Unity use must be confirmed on the
+live listing before acquisition. The general description says the animations
+may be used in games, but specific license terms were not established here.
+Nothing was purchased, downloaded or imported. Pose, grip, support, retargeting
+and compatibility with the rest of the action are unverified.
+
+On 2026-12-01, Player Motion's paid rifle catalogue was identified as another
+lead, based only on public descriptions:
+https://playermotion.games/animations/rifles/rifle-prone-hold-idle
+https://playermotion.games/animations/rifles/prone-ready-to-crouched-ready
+https://playermotion.games/animations/rifles/crouched-ready-to-standing-ready
+The first is described as a shouldered prone hold; the second explicitly says
+the hands push while rising to a crouch. No prone-fire clip or continuous
+weapon-safe aim/fire/rise/walk/run chain was verified. The listing quotes
+USD 2.89 per single move or 10 credits for USD 19, subject to current checkout.
+The vendor's terms describe commercial use under a Standard License for
+individuals and organizations at or below USD 1 million annual revenue or
+funding; larger organizations need a Studio License:
+https://playermotion.games/terms
+The terms prohibit extracting or recording move data from previews and
+redistribution of reusable animation files. No account, payment, download,
+preview extraction or character upload was attempted. Actual terms, price,
+weapon retention, motion quality, rig compatibility and transitions would
+need verification before any acquisition or integration.
+
+On 2026-12-01, Kubold's `Rifle Crouch And Prone Pro` was identified as a
+paid lead: https://assetstore.unity.com/packages/3d/animations/rifle-crouch-and-prone-pro-20380
+The official listing describes 59 motion-captured rifle crouch/prone animations,
+including looped motions, transitions and an example Mecanim graph. Its
+animation-list video is https://www.youtube.com/watch?v=FH1duhWQMrQ.
+The description alone does not establish a complete prone aim/fire/rise/walk/run
+sequence or weapon-safe support. The listing showed EUR 13.80 before taxes and
+the Standard Unity Asset Store EULA; prices, taxes and applicable terms may vary
+and must be checked before purchase. The listing identifies an original Unity
+4.5 project, not verified compatibility with Unity 6000.3.29f1. No purchase,
+account registration, download, preview extraction or import was attempted.
+Asset Store reviews of the previous version 1.1 report missing shooting and
+movement transitions; another reviewer reports hand alignment problems:
+https://assetstore.unity.com/packages/3d/animations/rifle-crouch-and-prone-pro-20380/reviews
+These are user reports, not a verified assessment of the current release.
+Check the actual clip list and behavior before relying on the pack.
+
+On 2026-12-01, Reallusion's ActorCore `Rifle Combat-Prone` was identified as a
+more specific paid lead:
+https://actorcore.reallusion.com/3d-motion/pack/human-mocap-rifle-combat-prone?info=1
+Its live listing names `D Prone Idle`, `D06 Prone Shoot Single`,
+`D07 Prone Shoot Repeat`, `D09 Prone To Run`, and `DC Prone To Crouch Alert`.
+The listing says the pack has start, loop, and end motions. The publisher's
+motion diagram shows `D_Prone_Idle` leading via D09 to `C12_RunF`:
+https://www.reallusion.com/ContentStore/iClone/pack/iClone7-Motion-Rifle-Combat-Combo/diagram.html?category=Presets
+`C12_RunF` belongs to the separate Assault group, not the Prone pack; the
+diagram does not prove that our existing locomotion blends cleanly with D09.
+The listing showed USD 69 for the pack; the three individual idle, single-shot
+and rise-to-run items showed USD 4.50, 7.50 and 2.25 respectively. Prices,
+taxes, minimum purchase and licenses must be checked at checkout.
+The publisher's current general policy states that applicable exportable
+Standard License content may be exported to Unity and used in commercial games:
+https://cdn-www.reallusion.com/license/content.html
+The same policy says iContent is restricted to internal Reallusion workflows
+and does not permit third-party export; it is not a substitute for an
+exportable Unity license. ActorCore's free-content page says its free motions
+require sign-up: https://actorcore.reallusion.com/free
+Confirm the exact license and exportability of the specific clips before
+acquisition. No account, payment, animation-file download or import was attempted. The names
+and diagram are not proof of rifle retention, arm support, natural transitions,
+target-avatar compatibility or Unity 6 operation. Five frames each from the
+public 200 x 254 pixel idle, single-fire and D09 promotional thumbnails were
+inspected: they show a rifle in the prone pose and, in D09, a low push-up
+followed by a raised running pose. Their small size and discrete views do not
+establish hand/weapon contact, continuous support or clip-to-clip blending.
+The images are reference previews, not downloaded animation assets or a
+screen on the project's character. No complete accepted sequence is available.
+
+Another paid Unity Asset Store lead is AAAnimators' `Military Rifle Advanced`:
+https://assetstore.unity.com/packages/3d/animations/military-rifle-advanced-mocap-pack-131031
+The official description lists `laying down shoot rifle`, `laying down reload
+rifle`, and `sneak transition to laydown rifle`, but does not explicitly list a
+prone-to-standing or prone-to-running transition. It describes 103 motions
+captured with an AK-47 replica. The listing showed EUR 44.15 before tax and
+the Standard Unity Asset Store EULA; prices, taxes and applicable terms may
+vary. Its original Unity version is 5.6.2, not verified compatibility with
+Unity 6000.3.29f1. No purchase, account registration, download or import was
+attempted. It is not evidence of a complete armed recovery or grip.
+
+On 2026-12-02, voxel vision's `Prone/Crawl Animation Pack` was screened:
+https://www.fab.com/listings/10ad5afd-786d-449e-a358-f2753b0148ad?lang=en
+Its published list explicitly includes `anim_Prone_Idle`,
+`anim_Prone_To_Stand`, standing-to-prone, run-to-prone and crawl loops/starts/
+stops, but lists no rifle aim or fire. The included-format section identifies
+Unreal Engine, not a verified Unity-ready FBX download. The page links this
+showcase: https://youtu.be/Y1Jqvu5IjL0?si=OZjnqqAACMo00ua6
+The listing does not establish a complete armed sequence, applicable export
+rights, target skeleton compatibility, support or grip. No account, payment,
+asset download, preview extraction, new software execution or import was
+attempted. It is not an acquisition recommendation.
+An indexed `Advanced Rifle Anim Pack` result describes prone rifle locomotion,
+but its live Fab URL returned HTTP 404 during this check:
+https://www.fab.com/listings/88eb7c1c-5e72-4497-9210-298941b3c918?lang=en
+Do not treat that cached description as a currently available, licensed or
+verified source; no alternate download was sought.
+
+The official MoCap Online `Rifle Starter` listing was also screened:
+https://mocaponline.itch.io/rifle-starter-anims
+It lists standing/crouching aim and fire, walking, jogging and split jumps,
+but no prone aim/fire or prone recovery. It is a paid sample, not a free
+animation download. No purchase, account, animation download or import was
+attempted; it does not fill the missing prone chain.
+Kubold's official downloads page also distinguishes obsolete free controllers
+from their required paid animation packs:
+https://www.kubold.com/downloads
+Those controllers are code, not a free grant of the corresponding animations.
+
+On 2026-12-01, a separate Sketchfab character listing described 10 animations
+including "prone combat":
+https://sketchfab.com/3d-models/tactical-soldier-game-ready-low-poly-2bfce585144d4403a3ddf76a0e65767a
+The listing and public model metadata identify the uploader as MissingTray1151
+and show CC BY 4.0, with credit required and commercial use allowed:
+https://creativecommons.org/licenses/by/4.0/
+The description does not identify a complete rifle aim/fire/rise/walk/run
+sequence. The embedded viewer reported that the model could not render properly
+on this device; no motion was visually assessed or extracted, and no account,
+download or import was attempted. The uploader's rights, animation contents,
+weapon handling, rig compatibility and practical download requirements remain
+unverified. This is only a lead, not an accepted asset.
+
+Another Sketchfab listing describes a more relevant set:
+https://sketchfab.com/3d-models/modern-army-soldier-with-24-pro-animations-37566d930fa7404f87847b7fca8dca97
+The uploader, abdlilah ben (`m152027350`), describes prone idle and shot,
+prone-to-crouch and standing/crouching transitions, and standing walk/run.
+The title says more than 24 animations, while the public model API reports
+23; the actual clip list and whether it forms the required armed sequence
+are unverified. The page labels the upload CC BY 4.0, permitting commercial
+use with attribution, but the uploader says they combined and merged motions:
+the origin and authorization of each motion are not independently established.
+The public embedded viewer reported that the model could not render properly
+on this device. No account, download, preview extraction or import was
+attempted. This is a lead only: verify provenance, rights, actual clips,
+weapon retention, support and target-avatar compatibility before any use.
+
+Another listing, `Prone To Crouch Transition`, is marked CC BY 4.0:
+https://sketchfab.com/3d-models/prone-to-crouch-transition-f6852a0c3cf64e21b2e67642d0d00dad
+Its current uploader profile says "I Make or reupload Models", without identifying
+the motion's source or authorization. The one public thumbnail shows an
+unarmed pose; it does not establish the rest of the animation or rifle handling.
+The motion's origin, rights, complete content and target compatibility remain
+unverified. No animation file was downloaded or imported.
+
+On 2026-12-01, `gspetrou/Prone-Mod` was checked as another public source lead:
+https://github.com/gspetrou/Prone-Mod
+https://raw.githubusercontent.com/gspetrou/Prone-Mod/master/README.md
+Its README credits animations to Stiffy360 and porting to George Petrou; it
+permits use of repository contents except selling them, modified or not, and
+claiming authorship. It also describes integration with Garry's Mod / HL2
+animation bases. These terms and third-party elements do not establish a
+license to ship these motions in this commercial Unity game. The repository
+was excluded from acquisition; only public metadata and the README were read,
+with no animation-file download, conversion or import.
+
+Two other public libraries were screened on 2026-12-01 without acquiring or
+executing new software or importing any animation:
+
+- Moveset Free's official Blender Extensions listing describes 55 procedural
+  animations, including prone crawling, and permits generated animations in
+  commercial projects without credit:
+  https://extensions.blender.org/add-ons/moveset/
+  The publisher's full gallery lists `Crawls prone`, generic front/back get-ups,
+  and rifle aim, but does not identify a rifle-prone-fire-to-rise sequence:
+  https://moveset3d.com/gallery/
+  Rifle character kits are advertised with the full paid product, not as an
+  established part of the free 55-animation set. These are catalogue claims,
+  not a rig or movement-quality assessment. No add-on was installed, run or
+  downloaded, and no existing project character was uploaded.
+- UFO: Alien Invasion's original male soldier animation index lists standing
+  and crouching rifle fire but no prone or recovery entry:
+  https://raw.githubusercontent.com/ufoai/ufoai/master/base/models/soldiers/male/body.anm
+  Its per-file license inventory identifies that index and the matching MD2
+  model as GPL-2.0-or-later:
+  https://raw.githubusercontent.com/ufoai/ufoai/master/LICENSES
+  This index does not establish a usable prone chain or a retargetable skeletal
+  source. No model or motion file was downloaded, converted or imported.
+
 The left/right turn FBX clips come from the same author's separate Human Basic
 Motions FREE package: https://kevdev.itch.io/basic-motions-free
 They were copied unchanged with their Unity metadata into the isolated pilot.
@@ -87,3 +513,56 @@ root-motion clips. The public source repository also omits CMU FBX files and
 ACCAD FBX derivatives bound to the restricted character, pending independent
 verification of their redistribution terms. Original ACCAD conversions and
 their attribution are retained separately.
+
+On 2026-12-01, two additional public/source-library candidates were screened:
+
+- The existing Tomazod demo GLB contains
+  `068_Military_Shooter_Realistic_rifle_ads_fire_loop`, in addition to the
+  previously screened clips. Four source frames were rendered from three
+  directions. The character remains upright, with unarmed hands held near the
+  chest; the demo contains no rifle prop. It is not a prone aim/fire motion or
+  an armed sequence. The unchanged GLB SHA-256 is
+  `0AA513B4217993A6806423F60CC8768AA2F8070A7CC9DDEF98985C07F72BB05D`.
+  Source-only review images are in session files
+  `tomazod-068-source-screen-v1`. The previously recorded custom license
+  applies; no new clip was imported.
+- The KinemIQ public catalog maps `Male2_A9_Lie` to the ACCAD source
+  `Male2_A9_Lie.bvh`. The original BVH was already present in the local
+  research archive and has SHA-256
+  `DA90F046090E73DC33558E0938F1755B07A04D0D086CF2C33B616832B506C7CC`.
+  KinemIQ identifies ACCAD clips as CC BY 3.0 and requires attribution for
+  commercial use: https://kinemiq.app/free-game-animations/ . Three discrete
+  source skeleton frames show a nearly stationary unarmed lying pose; the
+  hands are not arranged around a rifle. This is not a prone aim/fire or
+  recovery chain and was not imported. The skeletal preview is in session
+  files `kinemiq-accad-a9-source-screen-v1`.
+- The same local archive contains ACCAD `Male2_A8_CrouchToLie.bvh`
+  (173 frames at 30 Hz; SHA-256
+  `803F5DAF2EB495F9FDC0EA34541409BF19AEE1D77DC838050B0AD55533CBBBBE`)
+  and `Male2_A10_LieToCrouch.bvh` (138 frames at 30 Hz; SHA-256
+  `1D1B6000F3AFE112024BA61F079BCB327AF5BBF4D061C6A755B3B35BDCD6C7A7`).
+  Start, midpoint and end skeletons were rendered from three directions.
+  A8 moves from crouch to lying; A10 uses the arms for an unarmed supported
+  rise to crouch. Neither contains a rifle hold or firing motion, so these
+  are transition references only, not a usable armed sequence. No clip was
+  imported. Previews are in session files
+  `kinemiq-accad-a8-a10-transition-screen-v1`.
+
+On 2026-12-01, Toolbench's CC0 Low-poly Squad Kit was checked:
+https://toolbenchdev.com/gamedev/cc0-game-assets/low-poly-squad-kit/
+The author describes 13 base motions combined with grip sets into 53 actions,
+including crouch, aim and fire, but does not list prone or prone-to-crouch. The source
+was not downloaded or visually screened; it is not evidence of an armed prone
+chain.
+
+The separate Mesh2Motion `CC0-packs/psx-lowpoly/source.txt` at commit
+`5f5b23426cca0de00093cd6ac81797cf95644278` identifies the Elbolilloduro
+Characters PSX pack as CC0:
+https://github.com/Mesh2Motion/mesh2motion-assets/blob/5f5b23426cca0de00093cd6ac81797cf95644278/CC0-packs/psx-lowpoly/source.txt
+The author's current page
+allows commercial use but prohibits re-uploading the asset, modified or not:
+https://elbolilloduro.itch.io/characters-psx
+This is a license discrepancy for that character pack, not a determination
+about the separately evaluated Mesh2Motion pistol-prone animation. The PSX
+character pack was not downloaded or imported; verify the applicable original
+version and rights before using or redistributing it.

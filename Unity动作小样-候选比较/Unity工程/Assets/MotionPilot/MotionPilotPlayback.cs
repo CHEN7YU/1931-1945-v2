@@ -6,19 +6,20 @@ public sealed class MotionPilotPlayback : MonoBehaviour
 {
     private const float MovingTurnSpeed = 120f;
     private const float StationaryTurnSpeed = 90f;
-    private const float LocomotionAcceleration = 3.5f;
-    private const float BlendStateTransitionDuration = 0.25f;
+    internal const float LocomotionAcceleration = 3.5f;
+    internal const float BlendStateTransitionDuration = 0.25f;
     private const string AimParameter = "MotionPilotAim";
     private const string FireParameter = "MotionPilotFire";
     private const string ReloadParameter = "MotionPilotReload";
     private const string GrenadeParameter = "MotionPilotGrenade";
-    private const string LocomotionSpeedParameter = "MotionPilotSpeed";
+    internal const string LocomotionSpeedParameter = "MotionPilotSpeed";
     private const string CombatLayerName = "Motion Pilot Combat";
 
     public HumanSoldierController authorDemo;
     public Transform subject;
     public Camera frontCamera;
     public Camera sideCamera;
+    public MotionPilotKneelAction kneelAction;
 
     private int movementLayer;
     private int combatLayer;
@@ -49,16 +50,19 @@ public sealed class MotionPilotPlayback : MonoBehaviour
     private bool reviewRun;
     private bool reviewSprint;
     private bool reviewInputOverride;
+    private bool reviewKneelRequest;
 #endif
 
     private void Start()
     {
+        if (kneelAction == null) kneelAction = GetComponent<MotionPilotKneelAction>();
         if (authorDemo == null || authorDemo.animator == null || subject == null ||
-            frontCamera == null || sideCamera == null)
+            frontCamera == null || sideCamera == null || kneelAction == null)
         {
             enabled = false;
             throw new System.InvalidOperationException("Motion pilot scene references are missing.");
         }
+        kneelAction.playback = this;
 
         movementLayer = authorDemo.animator.GetLayerIndex("Movement");
         combatLayer = authorDemo.animator.GetLayerIndex(CombatLayerName);
@@ -124,6 +128,7 @@ public sealed class MotionPilotPlayback : MonoBehaviour
         bool fire = false;
         bool reload = false;
         bool grenade = false;
+        bool kneelRequest = false;
 #if UNITY_EDITOR
         if (reviewInputOverride)
         {
@@ -178,6 +183,7 @@ public sealed class MotionPilotPlayback : MonoBehaviour
                             IsPressed(KeyCode.D, KeyCode.RightArrow), IsPressed(KeyCode.A, KeyCode.LeftArrow));
                         run = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
                         sprint = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+                        kneelRequest = Input.GetKeyDown(KeyCode.K);
                     }
                 }
             }
@@ -190,25 +196,56 @@ public sealed class MotionPilotPlayback : MonoBehaviour
             }
         }
 
+        bool allowKneelInput = Application.isFocused && !blockInputUntilReleased;
+#if UNITY_EDITOR
+        if (reviewInputOverride)
+        {
+            allowKneelInput = true;
+            kneelRequest = reviewKneelRequest;
+            reviewKneelRequest = false;
+        }
+#endif
+        if (allowKneelInput && kneelRequest &&
+            CurrentMovement == MotionPilotMovement.Idle && forward == 0 && turn == 0 &&
+            System.Math.Abs(currentSpeed) < 0.01f && !aim && !fire && !reload && !grenade &&
+            CombatStatus == "持枪" && kneelAction != null)
+            kneelAction.TryStartRandom();
+
+        bool kneelActive = kneelAction != null && kneelAction.IsActive;
+        if (kneelActive)
+        {
+            forward = 0;
+            turn = 0;
+            run = false;
+            sprint = false;
+        }
+
         if (TurnCandidate == MotionPilotTurnCandidate.FixedRate || forward != 0)
         {
             float turnSpeed = forward == 0 ? StationaryTurnSpeed : MovingTurnSpeed;
             subject.Rotate(Vector3.up, turn * turnSpeed * deltaTime, Space.World);
         }
-        MotionPilotMovement movement = MotionPilotInput.Movement(forward, turn, run, sprint, TurnCandidate);
+        MotionPilotMovement movement = kneelActive ? MotionPilotMovement.Idle :
+            MotionPilotInput.Movement(forward, turn, run, sprint, TurnCandidate);
         SoldierMovement authorMovement = movement == MotionPilotMovement.ForwardWalk ? SoldierMovement.Walk :
             movement == MotionPilotMovement.ForwardRun ? SoldierMovement.Run : SoldierMovement.NoMovement;
         float targetSpeed = MotionPilotInput.SignedSpeed(movement);
         bool supportsContinuousBlend = movement == MotionPilotMovement.Idle ||
             movement == MotionPilotMovement.ForwardWalk || movement == MotionPilotMovement.ForwardRun;
-        if (continuousLocomotion && supportsContinuousBlend)
+        if (kneelActive)
+        {
+            currentSpeed = 0f;
+            usingBlendState = false;
+            authorDemo.animator.SetFloat(LocomotionSpeedParameter, 0f);
+        }
+        else if (continuousLocomotion && supportsContinuousBlend)
             currentSpeed = MotionPilotInput.MoveTowards(currentSpeed, targetSpeed, LocomotionAcceleration * deltaTime);
         else
             currentSpeed = targetSpeed;
 
         bool blendState = continuousLocomotion && supportsContinuousBlend &&
             (movement != MotionPilotMovement.Idle || currentSpeed > 0.05f);
-        if (blendState)
+        if (!kneelActive && blendState)
         {
             authorDemo.animator.SetFloat(LocomotionSpeedParameter, currentSpeed);
             if (!usingBlendState)
@@ -216,7 +253,7 @@ public sealed class MotionPilotPlayback : MonoBehaviour
                     phaseAlignedLocomotion ? "Movement.LocomotionBlendAligned" : "Movement.LocomotionBlend",
                     BlendStateTransitionDuration, movementLayer);
         }
-        else if (movement != CurrentMovement || usingBlendState)
+        else if (!kneelActive && (movement != CurrentMovement || usingBlendState))
         {
             authorDemo.animator.ResetTrigger(authorDemo.movement.ToString());
             authorDemo.animator.ResetTrigger(authorMovement.ToString());
@@ -227,8 +264,27 @@ public sealed class MotionPilotPlayback : MonoBehaviour
         usingBlendState = blendState;
         CurrentMovement = movement;
         authorDemo.movement = authorMovement;
-        subject.position += subject.forward * (currentSpeed * deltaTime);
-        UpdateCombat(aim, fire, reload, grenade, forward == 0 && turn == 0);
+        if (!kneelActive)
+            subject.position += subject.forward * (currentSpeed * deltaTime);
+        if (kneelActive)
+            kneelAction.Advance(deltaTime);
+        kneelActive = kneelAction != null && kneelAction.IsActive;
+        bool fired = UpdateCombat(kneelActive ? kneelAction.AimEnabled : aim,
+            kneelActive ? kneelAction.FirePending : fire,
+            kneelActive ? false : reload,
+            kneelActive ? false : grenade,
+            forward == 0 && turn == 0);
+        if (kneelActive && fired)
+            kneelAction.ConsumeFire();
+    }
+
+    internal void OnKneelActionStarted()
+    {
+        currentSpeed = 0f;
+        CurrentMovement = MotionPilotMovement.Idle;
+        authorDemo.movement = SoldierMovement.NoMovement;
+        usingBlendState = false;
+        authorDemo.animator.SetFloat(LocomotionSpeedParameter, 0f);
     }
 
     private void OnApplicationFocus(bool hasFocus)
@@ -262,11 +318,19 @@ public sealed class MotionPilotPlayback : MonoBehaviour
         combatGrenadeInput = grenade;
         combatInputOverride = true;
     }
+
+    public void RequestReviewKneel()
+    {
+        if (!reviewInputOverride)
+            throw new System.InvalidOperationException("Set review input before requesting a review kneel.");
+        reviewKneelRequest = true;
+    }
 #endif
 
-    private void UpdateCombat(bool aim, bool fire, bool reload, bool grenade, bool stationary)
+    private bool UpdateCombat(bool aim, bool fire, bool reload, bool grenade, bool stationary)
     {
         Animator animator = authorDemo.animator;
+        bool fired = false;
         if (!Application.isFocused && !combatInputOverride)
         {
             aim = false;
@@ -298,7 +362,10 @@ public sealed class MotionPilotPlayback : MonoBehaviour
             else if (!aimingReady || busy)
                 combatFeedback = "动作过渡中，请稍候";
             else
+            {
                 animator.SetTrigger(FireParameter);
+                fired = true;
+            }
         }
 
         if (reload)
@@ -322,6 +389,7 @@ public sealed class MotionPilotPlayback : MonoBehaviour
             CombatStatus = transitioning ? "举枪瞄准（过渡）" : "举枪瞄准";
         else
             CombatStatus = "持枪";
+        return fired;
     }
 
     private static bool IsActionState(AnimatorStateInfo state)
@@ -406,6 +474,7 @@ public sealed class MotionPilotPlayback : MonoBehaviour
             Input.GetKey(KeyCode.Alpha1) || Input.GetKey(KeyCode.Alpha2) ||
             Input.GetKey(KeyCode.Alpha3) || Input.GetKey(KeyCode.Alpha4) ||
             Input.GetKey(KeyCode.R) || Input.GetKey(KeyCode.G) ||
+            Input.GetKey(KeyCode.K) ||
             Input.GetMouseButton(0) || Input.GetMouseButton(1);
     }
 

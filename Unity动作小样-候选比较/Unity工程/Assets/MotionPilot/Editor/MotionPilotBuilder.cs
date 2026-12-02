@@ -17,8 +17,12 @@ public static class MotionPilotBuilder
     private const string MaleMovementPath = "Assets/Kevin Iglesias/Human Animations/Animations/Male/Movement/";
     private const string MaleIdlePath = "Assets/Kevin Iglesias/Human Animations/Animations/Male/Idles/";
     private const string MaleRifleCombatPath = "Assets/Kevin Iglesias/Human Animations/Animations/Male/Combat/Rifle/";
+    private const string CmuKneelPath = "Assets/MotionPilot/ExternalAnimations/CMU-023/23_03.fbx";
+    private const string CmuAgileKneelPath =
+        "Assets/MotionPilot/ExternalAnimations/CMU-144/144_11-lunge-excerpt.fbx";
     private const string CombatLayerName = "Motion Pilot Combat";
     private const string LocomotionSpeedParameter = "MotionPilotSpeed";
+    private const string KneelSpeedParameter = "MotionPilotKneelSpeed";
     private const string AimParameter = "MotionPilotAim";
     private const string FireParameter = "MotionPilotFire";
     private const string ReloadParameter = "MotionPilotReload";
@@ -106,6 +110,16 @@ public static class MotionPilotBuilder
 
     public static void BuildStandalone()
     {
+        BuildStandalone(true);
+    }
+
+    public static void BuildSavedSceneStandalone()
+    {
+        BuildStandalone(false);
+    }
+
+    private static void BuildStandalone(bool rebuildScene)
+    {
         string playerPath = Environment.GetEnvironmentVariable("MOTION_PILOT_PLAYER_OUTPUT");
         if (string.IsNullOrEmpty(playerPath))
             throw new InvalidOperationException("Set MOTION_PILOT_PLAYER_OUTPUT to a new .exe path.");
@@ -119,7 +133,7 @@ public static class MotionPilotBuilder
             throw new InvalidOperationException("The standalone output directory must be empty: " + directory);
         Directory.CreateDirectory(directory);
 
-        BuildPlayableScene();
+        if (rebuildScene) BuildPlayableScene();
         BuildReport report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
         {
             scenes = new[] { ScenePath },
@@ -142,6 +156,8 @@ public static class MotionPilotBuilder
             "A/D or Left/Right: turn. Press 1 for fixed-rate in-place turning; 2 for hybrid turning.\n" +
             "Hold the right mouse button to aim; left-click once while aiming to play one shot; press R to reload.\n" +
             "Stand still with the rifle lowered and press G to play the left-handed grenade throw animation.\n" +
+            "Stand still with the rifle lowered and press K to randomly play one single-knee aim/fire/rise variation; the selected variation stays fixed for that action.\n" +
+            "Kneel grounding is limited to this pilot's static flat floor and original character. It offsets only the visual Rig, not cameras or character colliders; it is not terrain or collision handling.\n" +
             "The hybrid candidate uses its labeled corrected root-motion turn clips. Both candidates use the same test controls.\n" +
             "This pilot tests animation only: it has no grenade prop, ammunition, projectile, hit detection, muzzle effect or first-person sight.\n" +
             "The sprint uses a separate CC0 animation; scripted movement is set to 6 m/s for this pilot.\n" +
@@ -214,6 +230,13 @@ public static class MotionPilotBuilder
         recorder.rifle = rifle;
         recorder.frontCamera = front;
         recorder.sideCamera = side;
+        MotionPilotKneelAction kneelAction = player.AddComponent<MotionPilotKneelAction>();
+        kneelAction.playback = playback;
+        kneelAction.animator = animator;
+        kneelAction.originalClip = LoadKneelClip(CmuKneelPath, "Scene");
+        kneelAction.agileClip = LoadSingleHumanoidClip(CmuAgileKneelPath);
+        playback.kneelAction = kneelAction;
+        MotionPilotKneelGroundingSetup.Configure(playback);
 
         if (!EditorSceneManager.SaveScene(scene, ScenePath))
             throw new InvalidOperationException("Could not save the pilot scene.");
@@ -248,10 +271,57 @@ public static class MotionPilotBuilder
         AddContinuousLocomotionState(controller, layer.stateMachine, "LocomotionBlend", 0f);
         AddContinuousLocomotionState(controller, layer.stateMachine, "LocomotionBlendAligned", 0.1f);
         AddRifleCombatLayer(controller);
+        AddKneelActionStates(controller, layer.stateMachine);
         EditorUtility.SetDirty(layer.stateMachine);
         EditorUtility.SetDirty(controller);
         AssetDatabase.SaveAssets();
         return controller;
+    }
+
+    private static void AddKneelActionStates(AnimatorController controller, AnimatorStateMachine machine)
+    {
+        EnsureParameter(controller, KneelSpeedParameter, AnimatorControllerParameterType.Float);
+        ConfigureKneelActionState(machine, "MotionPilotKneelOriginal",
+            LoadKneelClip(CmuKneelPath, "Scene"));
+        ConfigureKneelActionState(machine, "MotionPilotKneelAgile",
+            LoadSingleHumanoidClip(CmuAgileKneelPath));
+    }
+
+    private static void ConfigureKneelActionState(
+        AnimatorStateMachine machine, string stateName, AnimationClip clip)
+    {
+        AnimatorState state = machine.states.Select(item => item.state)
+            .SingleOrDefault(item => item.name == stateName);
+        if (state == null) state = machine.AddState(stateName);
+        state.motion = clip;
+        state.speed = 1f;
+        state.speedParameterActive = true;
+        state.speedParameter = KneelSpeedParameter;
+        state.iKOnFeet = false;
+        state.writeDefaultValues = true;
+        EditorUtility.SetDirty(state);
+        EditorUtility.SetDirty(machine);
+    }
+
+    private static AnimationClip LoadKneelClip(string path, string clipName)
+    {
+        AnimationClip clip = AssetDatabase.LoadAllAssetsAtPath(path)
+            .OfType<AnimationClip>().SingleOrDefault(item => item.name == clipName);
+        if (clip == null || !clip.humanMotion || clip.isLooping)
+            throw new InvalidOperationException("Could not load the non-looping Humanoid kneel clip: " + path);
+        return clip;
+    }
+
+    private static AnimationClip LoadSingleHumanoidClip(string path)
+    {
+        AnimationClip[] clips = AssetDatabase.LoadAllAssetsAtPath(path)
+            .OfType<AnimationClip>()
+            .Where(item => item.humanMotion && !item.name.StartsWith("__preview__", StringComparison.Ordinal))
+            .ToArray();
+        if (clips.Length != 1 || clips[0].isLooping)
+            throw new InvalidOperationException(
+                "Expected one non-looping Humanoid animation in the agile kneel asset: " + path);
+        return clips[0];
     }
 
     private static void AddContinuousLocomotionState(
