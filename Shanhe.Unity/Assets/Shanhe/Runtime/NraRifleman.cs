@@ -611,9 +611,10 @@ namespace Shanhe.Prototype
                 rightUpper.position + transform.right * 0.35f +
                     transform.up * (combatWeapon != null && combatStance == Stance.Prone ? -0.18f : 0.07f) -
                     transform.forward * 0.1f;
+            float aimingElbowLimit = firstPerson || combatWeapon == null || combatStance != Stance.Standing ? 100 : 76;
             SolveArm(rightUpper, rightLower, RightHand, RightGrip,
                 Vector3.Lerp(Rifle.TransformPoint(rightElbowHint), elbow, AimBlend), -transform.up,
-                Mathf.Lerp(64.8f, 100, AimBlend));
+                Mathf.Lerp(64.8f, aimingElbowLimit, AimBlend));
             Quaternion rightHandHeading = Quaternion.Slerp(Rifle.rotation * handFrame, operatingHandFrame, operating);
             if (firstPerson)
             {
