@@ -96,9 +96,27 @@ The earlier, rejected
 Military_Male_03 trial, which had modern eyewear, is not the final prefab.
 The cotton uniform, leg wraps, shoes, painted helmet shell and period-style
 equipment are original prototype meshes, bound to the licensed skeleton.
+The neck extension is also an original skinned mesh and reuses the licensed
+head texture; it does not include the donor's modern clothing geometry.
 The source avatar is not evidence for the historical uniform or nationality.
 The complete original MIT notice is distributed as Rocketbox-MIT.txt.
 Microsoft does not endorse this game or its historical interpretation.
+
+An Azure OpenAI-generated rifleman concept informed the shoulder strap and
+uniform color. The original concept is not included as a game asset or used as
+historical evidence.
+
+Two Azure OpenAI-generated fabric and leather surface studies were processed
+into tileable prototype albedo and normal maps and are included in the character
+materials. They are visual material studies, not historical evidence.
+
+The AoaiProjection appearance includes uniform, trousers, leg-wrap and helmet
+textures derived from Azure OpenAI-generated front and back character images.
+Its face texture blends the generated reference with the MIT-licensed Rocketbox
+head map identified above. These images are experimental visual references,
+not evidence of historical appearance. The appearance is transferred onto
+the Kevin skeleton for friendly 3v3 soldiers; other modes retain their previous
+characters.
 
 Additional crouch idle:
 Assets/Animations/all_animations_max_motextr_static/m_crouch_idle.max.fbx
@@ -119,15 +137,19 @@ is not a replacement soldier model. These stylized general-purpose motions
 are not evidence of historically accurate bolt-action/stripper-clip handling.
 The original license notice is distributed as KayKit-CC0.txt.
 
-Additional soldier walking and running animations:
+Additional soldier skeleton and animations:
 Human Soldier Animations FREE by Kevin Iglesias.
 https://kevdev.itch.io/human-soldier-animations-free
 https://www.keviniglesias.com/#license
 The author's free itch.io Unity package is used under the author's royalty-free
-terms for commercial projects, not CC0. The forward walk and run are
-retargeted onto the Rocketbox rig's legs and foot IK, with timing synchronized
-to the existing locomotion controller. The game does not redistribute the
-original FBX files or animation package as a separate reusable asset.
+terms for commercial projects, not CC0. Friendly 3v3 characters use the
+author's original humanoid skeleton, animation controller layers, avatar masks
+and spine proxy with transferred prototype character meshes. Other characters
+retarget the source walk and run to the Rocketbox rig's legs and foot IK.
+Crouching, crawling and combat also use existing project animations and
+procedural adaptation; they are not a complete authored Kevin rifle set.
+The game does not redistribute the original FBX files or animation package as
+a separate reusable asset.
 Do not distribute those source files in public source bundles or asset packs;
 obtain them directly from the author.
 

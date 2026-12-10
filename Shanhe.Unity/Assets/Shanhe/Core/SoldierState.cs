@@ -22,6 +22,7 @@ namespace Shanhe.Core
 
         public string Name { get; }
         public WeaponState Weapon { get; } = new WeaponState();
+        public int GrenadesRemaining { get; private set; } = GrenadeRules.StartingCount;
         public int Health { get; private set; } = 100;
         public float Stamina { get; private set; } = 100;
         public float FireLockRemaining { get; private set; }
@@ -45,6 +46,13 @@ namespace Shanhe.Core
             Stance = stance;
             IsSprinting = false;
             IsSlowWalking = false;
+            return true;
+        }
+
+        public bool TryUseGrenade()
+        {
+            if (!IsAlive || IsDying || GrenadesRemaining == 0) return false;
+            GrenadesRemaining--;
             return true;
         }
 

@@ -13,6 +13,7 @@ namespace Shanhe.Prototype
         private AudioClip mechanism;
         private AudioClip confirmation;
         private AudioClip alert;
+        private AudioClip explosion;
         private AudioClip doorOpen;
         private AudioClip doorClose;
         private SoldierActor observed;
@@ -35,6 +36,7 @@ namespace Shanhe.Prototype
             mechanism = CreateSound("Shanhe synthetic mechanism", 0.09f, 1200, 0.55f, 42);
             confirmation = CreateSound("Shanhe hit confirmation", 0.075f, 1600, 0.05f, 50);
             alert = CreateSound("Shanhe wave signal", 0.3f, 660, 0, 7);
+            explosion = CreateSound("Shanhe synthetic grenade", 0.6f, 55, 0.88f, 7);
             doorOpen = CreateSound("Shanhe door hinge opening", 0.24f, 210, 0.35f, 12);
             doorClose = CreateSound("Shanhe door hinge closing", 0.19f, 140, 0.45f, 17);
         }
@@ -117,6 +119,7 @@ namespace Shanhe.Prototype
 
         public void Damage() => damageUntil = Time.unscaledTime + 0.35f;
         public void WaveSignal() => PlayLocal(alert);
+        public void Explosion() => PlayLocal(explosion);
 
         public void Observe(SoldierActor controlled, float seconds)
         {
@@ -191,6 +194,7 @@ namespace Shanhe.Prototype
             if (mechanism != null) Destroy(mechanism);
             if (confirmation != null) Destroy(confirmation);
             if (alert != null) Destroy(alert);
+            if (explosion != null) Destroy(explosion);
             if (doorOpen != null) Destroy(doorOpen);
             if (doorClose != null) Destroy(doorClose);
         }

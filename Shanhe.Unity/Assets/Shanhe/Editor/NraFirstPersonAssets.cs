@@ -8,11 +8,12 @@ namespace Shanhe.Editor
 {
     public static class NraFirstPersonAssets
     {
+        private const string Directory = "Assets/Resources/Characters/";
+
         [MenuItem("Shanhe/Prepare reused first person arms")]
         public static void Prepare()
         {
-            const string directory = "Assets/Resources/Characters/";
-            GameObject source = AssetDatabase.LoadAssetAtPath<GameObject>(directory + "NraRifleman.prefab");
+            GameObject source = AssetDatabase.LoadAssetAtPath<GameObject>(Directory + "NraRifleman.prefab");
             if (source == null) throw new InvalidOperationException("Prepare the existing licensed rifleman first.");
             var scene = EditorSceneManager.NewPreviewScene();
             try
@@ -26,6 +27,12 @@ namespace Shanhe.Editor
                 int visible = 0;
                 foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>(true))
                 {
+                    if (renderer.name == "Leather shoulder strap" || renderer.name == "Shoulder strap buckle" ||
+                        renderer.name == "Shoulder strap stitching" || renderer.name == "Neck skin under collar")
+                    {
+                        UnityEngine.Object.DestroyImmediate(renderer.gameObject);
+                        continue;
+                    }
                     renderer.enabled = false;
                     renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     if (!(renderer is SkinnedMeshRenderer skin)) continue;
@@ -36,46 +43,89 @@ namespace Shanhe.Editor
                         visible++;
                         continue;
                     }
-                    if (renderer.name != "Tunic and long sleeves" && renderer.name != "Tunic placket and cuffs" &&
-                        renderer.name != "Double stitched garment seams") continue;
-                    var triangles = new List<int>();
-                    BoneWeight[] weights = skin.sharedMesh.boneWeights;
-                    int[] indices = skin.sharedMesh.triangles;
-                    bool ArmVertex(int vertex)
-                    {
-                        BoneWeight weight = weights[vertex];
-                        float arm = 0;
-                        void Add(int bone, float value)
-                        {
-                            Transform target = skin.bones[bone];
-                            if (target == left || target == right || target.IsChildOf(left) || target.IsChildOf(right))
-                                arm += value;
-                        }
-                        Add(weight.boneIndex0, weight.weight0);
-                        Add(weight.boneIndex1, weight.weight1);
-                        Add(weight.boneIndex2, weight.weight2);
-                        Add(weight.boneIndex3, weight.weight3);
-                        return arm >= 0.4f;
-                    }
-                    for (int i = 0; i < indices.Length; i += 3)
-                        if (ArmVertex(indices[i]) && ArmVertex(indices[i + 1]) && ArmVertex(indices[i + 2]))
-                            triangles.AddRange(new[] { indices[i], indices[i + 1], indices[i + 2] });
-                    if (triangles.Count == 0) continue;
-                    Mesh subset = NraSoldierAssets.Subset(skin.sharedMesh, triangles.ToArray(),
-                        "First person " + renderer.name);
-                    if (renderer.name == "Tunic and long sleeves") CloseSleeveCuts(subset);
+                    if (!IsArmCloth(renderer.name)) continue;
+                    Mesh subset = ArmSubset(skin, left, right);
+                    if (subset == null) continue;
                     skin.sharedMesh = NraSoldierAssets.Store(subset, "First person " + renderer.name);
                     skin.updateWhenOffscreen = true;
                     renderer.enabled = true;
                     visible++;
                 }
                 if (visible < 2) throw new InvalidOperationException("First-person hands require real skinned sleeves.");
-                if (PrefabUtility.SaveAsPrefabAsset(root, directory + "NraFirstPersonArms.prefab") == null)
+                if (PrefabUtility.SaveAsPrefabAsset(root, Directory + "NraFirstPersonArms.prefab") == null)
                     throw new InvalidOperationException("Could not save the reused first-person arms.");
                 AssetDatabase.SaveAssets();
                 Debug.Log($"REUSED FIRST PERSON: {visible} skinned hand/sleeve renderers; torso, head and equipment excluded.");
             }
             finally { EditorSceneManager.ClosePreviewScene(scene); }
+        }
+
+        internal static void RefreshSleeves()
+        {
+            GameObject source = AssetDatabase.LoadAssetAtPath<GameObject>(Directory + "NraRifleman.prefab");
+            GameObject arms = AssetDatabase.LoadAssetAtPath<GameObject>(Directory + "NraFirstPersonArms.prefab");
+            if (source == null || arms == null) throw new InvalidOperationException("The prepared rifleman and arms are required.");
+            var scene = EditorSceneManager.NewPreviewScene();
+            try
+            {
+                var root = (GameObject)PrefabUtility.InstantiatePrefab(source, scene);
+                Animator animator = root.GetComponent<Animator>();
+                Transform left = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+                Transform right = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
+                SkinnedMeshRenderer[] prepared = arms.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                bool refreshedSleeves = false;
+                foreach (SkinnedMeshRenderer skin in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                {
+                    if (!IsArmCloth(skin.name)) continue;
+                    SkinnedMeshRenderer target = Array.Find(prepared, r => r.name == skin.name);
+                    if (target == null || !target.enabled) continue;
+                    string meshName = "First person " + skin.name;
+                    Mesh expected = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/Art/Characters/NraStudy/" + meshName + ".asset");
+                    if (expected == null || target.sharedMesh != expected)
+                        throw new InvalidOperationException("The first-person prefab does not reference its prepared sleeve: " + skin.name);
+                    Mesh subset = ArmSubset(skin, left, right);
+                    if (subset == null) throw new InvalidOperationException("The prepared sleeve no longer has arm triangles: " + skin.name);
+                    NraSoldierAssets.Store(subset, meshName);
+                    if (skin.name == "Tunic and long sleeves") refreshedSleeves = true;
+                }
+                if (!refreshedSleeves) throw new InvalidOperationException("The first-person prefab has no prepared skinned sleeves.");
+                AssetDatabase.SaveAssets();
+            }
+            finally { EditorSceneManager.ClosePreviewScene(scene); }
+        }
+
+        private static bool IsArmCloth(string name) =>
+            name == "Tunic and long sleeves" || name == "Tunic placket and cuffs" ||
+            name == "Double stitched garment seams";
+
+        private static Mesh ArmSubset(SkinnedMeshRenderer skin, Transform left, Transform right)
+        {
+            var triangles = new List<int>();
+            BoneWeight[] weights = skin.sharedMesh.boneWeights;
+            int[] indices = skin.sharedMesh.triangles;
+            bool ArmVertex(int vertex)
+            {
+                BoneWeight weight = weights[vertex];
+                float arm = 0;
+                void Add(int bone, float value)
+                {
+                    Transform target = skin.bones[bone];
+                    if (target == left || target == right || target.IsChildOf(left) || target.IsChildOf(right))
+                        arm += value;
+                }
+                Add(weight.boneIndex0, weight.weight0);
+                Add(weight.boneIndex1, weight.weight1);
+                Add(weight.boneIndex2, weight.weight2);
+                Add(weight.boneIndex3, weight.weight3);
+                return arm >= 0.4f;
+            }
+            for (int i = 0; i < indices.Length; i += 3)
+                if (ArmVertex(indices[i]) && ArmVertex(indices[i + 1]) && ArmVertex(indices[i + 2]))
+                    triangles.AddRange(new[] { indices[i], indices[i + 1], indices[i + 2] });
+            if (triangles.Count == 0) return null;
+            Mesh subset = NraSoldierAssets.Subset(skin.sharedMesh, triangles.ToArray(), "First person " + skin.name);
+            if (skin.name == "Tunic and long sleeves") CloseSleeveCuts(subset);
+            return subset;
         }
 
         private static void CloseSleeveCuts(Mesh mesh)

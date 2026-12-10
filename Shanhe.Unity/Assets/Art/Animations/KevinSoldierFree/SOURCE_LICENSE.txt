@@ -15,6 +15,10 @@ game characters' legs and foot IK. The torso also uses the source gait when
 moving forward, with its weight reduced for other directions. Arms still use
 the existing rifle pose and procedural grip fitting; this is not a complete
 rifle animation.
-The remaining selected clips are study assets. No demonstration scripts were
-imported. These remain licensed source assets and must not be redistributed
-separately.
+For friendly 3v3 soldiers, a local copy of the author's prefab, humanoid
+skeleton, animator layers, masks and spine proxy is used with the project's
+transferred AOAI-projection appearance. The author's demonstration controller
+and supporting scripts are imported locally; the demonstration controller is
+disabled on gameplay characters. Crouching, crawling and combat also use the
+project's existing animations and procedural fitting. These remain licensed
+source assets and must not be redistributed separately.

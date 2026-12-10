@@ -8,13 +8,18 @@ namespace Shanhe.Core
         public string Attacker { get; }
         public string Victim { get; }
         public bool AttackerFriendly { get; }
+        public bool VictimFriendly { get; }
+        public bool Explosive { get; }
         public double OccurredAt { get; }
 
-        internal KillFeedEntry(string attacker, string victim, bool attackerFriendly, double occurredAt)
+        internal KillFeedEntry(string attacker, string victim, bool attackerFriendly,
+            bool victimFriendly, bool explosive, double occurredAt)
         {
             Attacker = attacker;
             Victim = victim;
             AttackerFriendly = attackerFriendly;
+            VictimFriendly = victimFriendly;
+            Explosive = explosive;
             OccurredAt = occurredAt;
         }
     }
@@ -29,13 +34,15 @@ namespace Shanhe.Core
 
         public KillFeed() => Entries = entries.AsReadOnly();
 
-        public void Record(string attacker, string victim, bool attackerFriendly, double now)
+        public void Record(string attacker, string victim, bool attackerFriendly, double now,
+            bool? victimFriendly = null, bool explosive = false)
         {
             if (string.IsNullOrWhiteSpace(attacker)) throw new ArgumentException("Attacker needs a name.", nameof(attacker));
             if (string.IsNullOrWhiteSpace(victim)) throw new ArgumentException("Victim needs a name.", nameof(victim));
             Advance(now);
             if (entries.Count == Capacity) entries.RemoveAt(0);
-            entries.Add(new KillFeedEntry(attacker, victim, attackerFriendly, now));
+            entries.Add(new KillFeedEntry(attacker, victim, attackerFriendly,
+                victimFriendly ?? !attackerFriendly, explosive, now));
         }
 
         public void Advance(double now)

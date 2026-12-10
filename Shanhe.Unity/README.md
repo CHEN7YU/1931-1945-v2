@@ -4,12 +4,107 @@ Unity 6.3 LTS `6000.3.29f1`, URP. This is a three-soldier control-handoff
 prototype with a playable defense drill, not a finished campaign or a recreation
 of all v3 rules.
 There are no paid assets, cloud dependencies or external runtime services.
+The HUD keeps its 16:9 layout centered across window aspect ratios.
+
+### Three-versus-three prototype
+
+The source project has an offline street skirmish entry: one player and two AI
+teammates face three AI opponents. Eliminate the opposing team to win; if both
+teams are eliminated together or 180 seconds pass, the round is a draw. Casualty
+handoffs and grenades already in flight resolve before the result.
+
+Use WASD and the mouse to move and look, left mouse to shoot, right mouse to aim,
+Ctrl to crouch, Shift+W to sprint, R to reload and G to throw a grenade. Each
+soldier has two grenades; Y switches to another surviving teammate. Grenades have
+a three-second fuse and damage falls with distance; solid cover blocks the blast,
+and explosions can hurt the thrower and teammates. The AI currently uses rifles,
+not grenades. F5 starts a fresh round. This is local single-player with AI, not
+online multiplayer. Older Windows builds predate this mode; create a new build
+to include it.
 
 **Current visual status:** the first-person arms have not passed visual
 acceptance. `HandRefinementPreview` corrects discrete kinematic faults, but its
 procedural sleeve proportions and loading deformation remain prototypes.
 The replacement work now evaluates a paired first-person arm rig and authored
 weapon animations, rather than treat contact/angle checks as finished art.
+
+The launcher now uses the existing skinned soldiers and service rifle in its
+warehouse sandbox and defense drill as well as street combat. The warehouse
+environment and rules remain unchanged. Subsequent 3v3 character work adds a
+skinned leather shoulder strap with stitching and buckle, adjusts the uniform
+shade and sleeves, and closes a rear neck gap on both teams. An Azure OpenAI
+concept image informed the strap and color; it is not included in the game or
+treated as historical evidence. The cartridge pouches and their details now
+follow the tunic's waist skinning during movement. AOAI-generated cloth and
+leather studies are processed as tileable albedo and normal maps for the
+existing skinned uniform and equipment materials. These are incremental
+prototype surfaces, not finished character art: faces, clothing shape,
+first-person sleeves and animations remain rough.
+
+The three friendly 3v3 soldiers use Kevin Iglesias' original humanoid skeleton,
+animator layers and spine proxy. Their visible appearance is transferred at
+runtime from `Assets\Resources\Characters\NraRifleman AOAI projection.prefab`.
+The projection applies edited front/back references to the existing uniform,
+trouser and leg-wrap meshes, blends part of the face into the licensed
+Rocketbox head map, and uses a separate helmet texture. It is not a complete
+AI-generated 3D character. The low-carry right hand and elbow are adjusted;
+the existing project poses and procedural grip fitting supplement the original
+rig for crouching, crawling and combat. In the opt-in Human1 trial, friendlies
+instead keep Human1's own skeleton and bind poses while playing that Humanoid
+controller. The three opposing 3v3 soldiers now use the same complete animation
+path on their own original skeletons, instead of mixing the previous separate
+torso and leg locomotion layers. They retain their opposing faces, uniforms,
+equipment and unmodified mesh bind poses; their shoe surfaces provide native
+rig ground contacts. Visible rifle fitting, AI muzzle positions and fallen
+visuals follow the replacement rig for both teams. The first-person arms and
+other modes retain their previous appearance and animation path.
+The optional Human1 model, textures and Unity import metadata stay local; see
+`Assets\Art\Characters\Human1Trial\README.txt` for setup. The default 3v3
+appearance does not require the Human1 files.
+The projection contains painted
+lighting and perspective; its seams, hands and prone contacts are still
+experimental and are not finished character art or historical evidence.
+
+The local Kevin source and generated assets are not included in the repository.
+To prepare them on another machine:
+
+1. Obtain the author's **Human Soldier Animations FREE** Unity package from
+   https://kevdev.itch.io/human-soldier-animations-free. Import or extract it
+   into a separate staging project, not directly into this project.
+2. Restore the matching FBX files into
+   `Assets\Art\Animations\KevinSoldierFree`, keeping the `.meta` files already
+   in this repository. Copy the remaining author assets and their original
+   `.meta` files into `Assets\Kevin Iglesias\Human Animations`, preserving
+   their package paths. Skip author entries whose GUID already exists under
+   `Assets`; duplicating GUIDs can break both the source rig and animations.
+   The author's `SoldierRifleM` prefab, controller, masks, scripts and their
+   dependencies must be present. Keep these licensed files local.
+3. Add a local assembly definition named `KevinPilot` under
+   `Assets\Kevin Iglesias` for the author scripts. In the Unity Editor, select
+   **Shanhe > Create AOAI projection candidate** if the projection prefab is
+   missing, then **Shanhe > Prepare Kevin 3v3 rig**. Preparation creates an
+   ignored local controller and prefab; it validates existing output instead
+   of overwriting it and reports incomplete or missing assets.
+
+**Shanhe > Select AOAI projection candidate** only selects the source prefab.
+**Shanhe > Build offline review** prepares the Kevin rig before building;
+the prepared-build entry point requires it to have been prepared already.
+See `Assets\Art\Animations\KevinSoldierFree\SOURCE_LICENSE.txt` and
+`ThirdPartyNotices.txt` for the author's redistribution restrictions.
+
+The separate Kevin 3v3 preview is
+`Builds\KevinRig3v3-20261207\Shanhe.exe`. Keep its complete folder and notices
+together. The build and editor-driven 3v3 checks completed, but the standalone
+player has not been manually played and the character art and prone contacts
+have not passed visual acceptance.
+
+The older Windows build with the earlier projection-only appearance is
+`Builds\AoaiProjection3v3-20261207\Shanhe.exe`; keep the complete folder and
+its notices together. It was built successfully but not manually played.
+The older `Builds\CharacterDetail3v3-20261206\Shanhe.exe` and earlier builds
+are unchanged.
+The release player was started headlessly, but a full human-controlled match has
+not yet been verified.
 
 ### Gait and carry preview (2026-11-26)
 
@@ -251,9 +346,10 @@ The new source entry `Assets/Scenes/ShanheReview.unity` joins the squad sandbox,
 defense drill, separate rifleman study and street study without launching
 another program. Its Chinese menu uses the already bundled OFL Noto font.
 **F1** or **F1 返回主菜单** returns to the menu and discards the current encounter.
-The first menu entry opens the scoped refined street-combat preview described below;
-the original sandbox still uses geometric combat placeholders. There is no save-game persistence between
-entries. Existing standalone review folders remain unchanged.
+The first menu entry opens the offline 3v3 street skirmish. The launcher
+sandbox and defense drill now reuse the street's skinned character prototypes.
+There is no save-game persistence between entries. Existing standalone review
+folders remain unchanged.
 
 ### First-person hand correction (2026-11-25)
 
@@ -298,8 +394,8 @@ clips, with separate khaki materials, a Type 90-inspired helmet and small star.
 It removes the friendly national insignia, collar tabs and German-style helmet
 vents without recoloring shared friendly assets. This is not a finished
 historical Japanese soldier: the shared human, clothing cut, boots, strap and
-service rifle remain provisional. The original sandbox/drill still use their
-geometric placeholders.
+service rifle remain provisional. This older build's sandbox/drill still use
+their geometric placeholders.
 
 The rifle stock reuses verified CC0 Poly Haven `fine_grained_wood` scans by
 Rob Tuytel. Loading now has a vertical cartridge stack and downward feed,
@@ -1196,7 +1292,7 @@ The GPU regression also runs in a Windows test player; optional environment
 variable `SHANHE_GPU_REVIEW_PATH` writes its 18 actual camera outputs as PPM.
 This is a first wardrobe/animation study, not certified historical restoration,
 final character art, combat integration, or a completed Chinese/Japanese roster.
-The original sandbox still uses its old geometric actors. No paid assets,
+At the time of this study the original sandbox used geometric actors. No paid assets,
 additional Azure image calls, modern weapons or modern combat equipment are
 introduced into this character study. Keep the complete build folder and the
 included OFL/MIT notices together.
@@ -1249,9 +1345,11 @@ The visual study includes:
 - A more detailed prototype rifle and segmented placeholder uniforms/helmets.
   Characters, gripping hands and stance changes still are not finished rigged art.
 
-No purchased assets or generated-image services are used. See
-`ThirdPartyNotices.txt` for the CC0 sources, authors and license links; a copy
-is included beside the executable. Assets are local, with no runtime downloads.
+No purchased assets or live image-generation service is required at runtime.
+Static AI-generated character surface maps are bundled; see
+`ThirdPartyNotices.txt` for provenance and the CC0 sources, authors and license
+links. A copy is included beside the executable. Assets are local, with no
+runtime downloads.
 Static decoration is combined by material, and character meshes are reused
 across waves and restarts. Headless tests use 64px generated textures; the
 desktop player uses 512px generated textures. The imported wall and ground
@@ -1295,6 +1393,7 @@ at the crosshair confirms a hit and a red screen border indicates player damage.
 | Y | Next living squad member |
 | Shift + forward / C | Sprint / slow walk |
 | Ctrl / Z | Toggle crouch / prone |
+| G | Throw a grenade (three-versus-three skirmish only) |
 | X tap / hold then release | Hold reachable ground or focus a visible enemy / cancel and follow |
 | F | Toggle the door when looking at it within 3 meters |
 | T | Toggle AI combat |
@@ -1326,7 +1425,8 @@ when the time limit expires during the fatal-wound stage.
 Total loss reaches the drill result or sandbox
 restart menu after the transition. Old hit/damage/recoil feedback is not
 inherited. The prototype memorial has a role label, not invented historical
-names or service dates. Grenades/explosives and the full deployment/reserve system
+names or service dates. The skirmish grenade is not available in the older
+sandbox or defense drill; other explosives and the full deployment/reserve system
 are not implemented. The rebuilt Review package's fatal-wound overlay, full-window
 damage border, memorial and restored squad HUD have been reviewed in the native
 program. Reload cancellation and actual-damage-only feedback have also passed
@@ -1465,8 +1565,8 @@ physical-keyboard coverage or a real-time performance benchmark.
   campaign progression.
 - NavMesh-based locomotion and basic follow/hold/combat only. No jump, vault,
   tactical cover selection or cooperative doorway queuing.
-- Crouch and prone resize the placeholder body; no skeletal animations, IK,
-  ragdoll/get-up or first/third-person skeletal animation synchronization.
+- Skinned characters have prototype stance animation and grip IK, but no
+  ragdoll/get-up or complete first/third-person animation synchronization.
   Weapon motion and sound are procedural placeholders, not production assets.
 - A single capsule hitbox per soldier; hits are lethal in the original sandbox.
   Controlled infantry have the limited 1.5-second last stand described above;

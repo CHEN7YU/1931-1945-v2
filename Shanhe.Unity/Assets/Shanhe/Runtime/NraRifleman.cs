@@ -136,7 +136,7 @@ namespace Shanhe.Prototype
             leftEyePose = leftEye.localRotation;
             rightEyeForward = rightEye.InverseTransformDirection(transform.forward);
             leftEyeForward = leftEye.InverseTransformDirection(transform.forward);
-            rightEyeSkinCenter = CacheEyeSkinCenter();
+            rightEyeSkinCenter = CacheEyeSkinCenter(transform, rightEye);
             CacheUpperBodyPose();
             rightGripFrame = GripFrame(RightHand, "R", false);
             leftGripFrame = GripFrame(LeftHand, "L", true);
@@ -729,9 +729,9 @@ namespace Shanhe.Prototype
             operatingThumb[2].localRotation = Quaternion.Slerp(distal, operatingThumb[2].localRotation, weight);
         }
 
-        private Vector3? CacheEyeSkinCenter()
+        internal static Vector3? CacheEyeSkinCenter(Transform root, Transform rightEye)
         {
-            foreach (SkinnedMeshRenderer skin in GetComponentsInChildren<SkinnedMeshRenderer>())
+            foreach (SkinnedMeshRenderer skin in root.GetComponentsInChildren<SkinnedMeshRenderer>())
             {
                 if (skin.name != "Licensed human skin") continue;
                 int eye = Array.IndexOf(skin.bones, rightEye);

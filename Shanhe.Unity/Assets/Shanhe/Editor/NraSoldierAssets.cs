@@ -17,6 +17,83 @@ namespace Shanhe.Editor
         private const string Output = "Assets/Resources/Characters";
         private const string Generated = "Assets/Art/Characters/NraStudy";
         private const string TwillSource = "Assets/Art/Characters/UniformTwill";
+        private static readonly Color UniformColor = new Color(0.45f, 0.46f, 0.36f);
+
+        [MenuItem("Shanhe/Refresh rifleman clothing detail")]
+        public static void RefreshClothingDetail()
+        {
+            var scene = EditorSceneManager.NewPreviewScene();
+            try
+            {
+                var root = (GameObject)PrefabUtility.InstantiatePrefab(
+                    AssetDatabase.LoadAssetAtPath<GameObject>(Output + "/NraRifleman.prefab"), scene);
+                if (root == null) throw new InvalidOperationException("The prepared rifleman prefab is missing.");
+                PrefabUtility.UnpackPrefabInstance(root, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+                var skin = Array.Find(root.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+                    r => r.name == "Licensed human skin");
+                var pouches = Array.Find(root.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+                    r => r.name == "Leather cartridge pouches");
+                var fasteners = Array.Find(root.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+                    r => r.name == "Sewn tunic fasteners");
+                var stitches = Array.Find(root.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+                    r => r.name == "Cartridge pouch saddle stitches");
+                var tunic = Array.Find(root.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+                    r => r.name == "Tunic and long sleeves");
+                if (skin == null || pouches == null || fasteners == null || stitches == null || tunic == null)
+                    throw new InvalidOperationException("The prepared rifleman is missing its skin or equipment.");
+                Transform[] bones = skin.bones;
+                tunic.sharedMaterial.SetColor("_BaseColor", UniformColor);
+                EditorUtility.SetDirty(tunic.sharedMaterial);
+                bool changed = false;
+                changed |= RefreshGarment(root, bones, "Tunic and long sleeves", null, m => m.Tunic());
+                changed |= RefreshGarment(root, bones, "Sewn tunic pockets", null, m => m.Pockets());
+                changed |= RefreshGarment(root, bones, "Tunic placket and cuffs", null, m => m.Construction());
+                changed |= RefreshGarment(root, bones, "Double stitched garment seams", null, m => m.Seams());
+                changed |= RefreshGarment(root, bones, "Sewn tunic fasteners", null, m => m.Fasteners());
+                changed |= RefreshGarment(root, bones, "Leather cartridge pouches", null, m => m.CartridgePouches());
+                changed |= RefreshGarment(root, bones, "Cartridge pouch saddle stitches", null, m => m.CartridgeSeams());
+                changed |= RefreshGarment(root, bones, "Cartridge pouch fastening studs", null, m => m.CartridgeStuds());
+                changed |= RefreshGarment(root, bones, "Neck skin under collar", skin.sharedMaterial, m => m.NeckSkin());
+                changed |= RefreshGarment(root, bones, "Leather shoulder strap", pouches.sharedMaterial, m => m.ShoulderStrap());
+                changed |= RefreshGarment(root, bones, "Shoulder strap buckle", fasteners.sharedMaterial, m => m.ShoulderStrapBuckle());
+                changed |= RefreshGarment(root, bones, "Shoulder strap stitching", stitches.sharedMaterial, m => m.ShoulderStrapSeams());
+                if (changed && PrefabUtility.SaveAsPrefabAsset(root, Output + "/NraRifleman.prefab") == null)
+                    throw new IOException("Could not save the dressed rifleman prefab.");
+                var enemy = (GameObject)PrefabUtility.InstantiatePrefab(
+                    AssetDatabase.LoadAssetAtPath<GameObject>(Output + "/OpposingRifleman.prefab"), scene);
+                if (enemy == null) throw new InvalidOperationException("The prepared opposing rifleman prefab is missing.");
+                PrefabUtility.UnpackPrefabInstance(enemy, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+                var enemySkin = Array.Find(enemy.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+                    r => r.name == "Licensed human skin");
+                if (enemySkin == null) throw new InvalidOperationException("The opposing rifleman is missing its skin.");
+                bool enemyChanged = RefreshGarment(enemy, enemySkin.bones, "Neck skin under collar",
+                    enemySkin.sharedMaterial, m => m.NeckSkin());
+                if (enemyChanged && PrefabUtility.SaveAsPrefabAsset(enemy, Output + "/OpposingRifleman.prefab") == null)
+                    throw new IOException("Could not save the opposing rifleman prefab.");
+                AssetDatabase.SaveAssets();
+            }
+            finally { EditorSceneManager.ClosePreviewScene(scene); }
+            NraFirstPersonAssets.RefreshSleeves();
+        }
+
+        private static bool RefreshGarment(GameObject root, Transform[] bones, string name, Material material,
+            Action<NraUniformMesh> build)
+        {
+            var renderer = Array.Find(root.GetComponentsInChildren<SkinnedMeshRenderer>(true), r => r.name == name);
+            if (renderer == null)
+            {
+                if (material == null) throw new InvalidOperationException("Missing prepared garment: " + name);
+                AddGarment(root, bones, name, material, build);
+                return true;
+            }
+            var builder = new NraUniformMesh(root.transform, bones);
+            build(builder);
+            Mesh mesh = Store(builder.Finish(name), name);
+            bool changed = renderer.sharedMesh != mesh || (material != null && renderer.sharedMaterial != material);
+            renderer.sharedMesh = mesh;
+            if (material != null) renderer.sharedMaterial = material;
+            return changed;
+        }
 
         [MenuItem("Shanhe/Fit hidden rifleman scalp to helmets")]
         public static void PrepareHelmetFit()
@@ -63,7 +140,7 @@ namespace Shanhe.Editor
             hands.SetTexture("_BumpMap", AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/Characters/Rocketbox/sm024_body_normal.tga"));
             hands.SetFloat("_BumpScale", 0.5f);
             hands.EnableKeyword("_NORMALMAP");
-            Material cloth = Material("1937 cotton tunic", new Color(0.42f, 0.43f, 0.29f), 0.13f);
+            Material cloth = Material("1937 cotton tunic", UniformColor, 0.13f);
             Material puttees = Material("Woven puttees", new Color(0.3f, 0.32f, 0.23f), 0.1f);
             Material leather = Material("Brown leather equipment", new Color(0.16f, 0.085f, 0.038f), 0.29f);
             Material pouchLeather = Material("Cartridge pouch leather", new Color(0.22f, 0.105f, 0.045f), 0.24f);
@@ -120,6 +197,7 @@ namespace Shanhe.Editor
                 original.sharedMesh = Store(head, "Head");
                 original.sharedMaterials = new[] { skin };
                 original.updateWhenOffscreen = true;
+                AddGarment(root, bones, "Neck skin under collar", skin, m => m.NeckSkin());
                 AddGarment(root, bones, "Tunic and long sleeves", cloth, m => m.Tunic());
                 AddGarment(root, bones, "Sewn tunic pockets", cloth, m => m.Pockets());
                 AddGarment(root, bones, "Tunic placket and cuffs", cloth, m => m.Construction());
@@ -137,6 +215,9 @@ namespace Shanhe.Editor
                 AddGarment(root, bones, "Leather cartridge pouches", pouchLeather, m => m.CartridgePouches());
                 AddGarment(root, bones, "Cartridge pouch saddle stitches", leatherThread, m => m.CartridgeSeams());
                 AddGarment(root, bones, "Cartridge pouch fastening studs", brass, m => m.CartridgeStuds());
+                AddGarment(root, bones, "Leather shoulder strap", pouchLeather, m => m.ShoulderStrap());
+                AddGarment(root, bones, "Shoulder strap buckle", brass, m => m.ShoulderStrapBuckle());
+                AddGarment(root, bones, "Shoulder strap stitching", leatherThread, m => m.ShoulderStrapSeams());
                 AddGarment(root, bones, "Helmet chinstrap", leather, m => m.Chinstrap());
                 AddHelmetMark(root, Find(bones, "Head"));
                 foreach (int side in new[] { -1, 1 })
@@ -166,6 +247,7 @@ namespace Shanhe.Editor
             }
             finally { EditorSceneManager.ClosePreviewScene(scene); }
             AssetDatabase.SaveAssets();
+            NraGeneratedCharacterSurfaces.ApplyGeneratedSurfaces();
         }
 
         private static void PrepareOpposingRifleman(UnityEngine.SceneManagement.Scene scene)
@@ -188,7 +270,9 @@ namespace Shanhe.Editor
             {
                 if (renderer.name == "Chinese white sun helmet mark" || renderer.name == "M1935 helmet shell" ||
                     renderer.name == "Sewn infantry collar tabs" || renderer.name == "Collar tab edge stitches" ||
-                    renderer.name == "Helmet ventilation eyelet" || renderer.name == "Helmet ventilation recess")
+                    renderer.name == "Helmet ventilation eyelet" || renderer.name == "Helmet ventilation recess" ||
+                    renderer.name == "Leather shoulder strap" || renderer.name == "Shoulder strap buckle" ||
+                    renderer.name == "Shoulder strap stitching")
                 {
                     UnityEngine.Object.DestroyImmediate(renderer.gameObject);
                     continue;

@@ -453,6 +453,7 @@ namespace Shanhe.Editor
         {
             NraSoldierAssets.Prepare();
             Prepare();
+            KevinSkirmishAssets.Prepare();
             BuildWindowsScenes(new[] { ReviewScenePath, ScenePath, SoldierScenePath, StreetScenePath },
                 "Builds/Review/Shanhe.exe", BuildOptions.None);
         }
@@ -468,7 +469,7 @@ namespace Shanhe.Editor
                 throw new BuildFailedException("The prepared review requires a new output directory: " + outputDirectory);
             foreach (string scene in new[] { ReviewScenePath, ScenePath, SoldierScenePath, StreetScenePath })
                 if (!File.Exists(scene)) throw new BuildFailedException("The prepared scene is missing: " + scene);
-            foreach (string prefab in new[] { "NraRifleman", "OpposingRifleman", "NraFirstPersonArms" })
+            foreach (string prefab in new[] { "NraRifleman", "NraRifleman AOAI projection", "OpposingRifleman", "NraFirstPersonArms" })
             {
                 var asset = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Resources/Characters/" + prefab + ".prefab");
                 if (asset == null)
@@ -480,6 +481,7 @@ namespace Shanhe.Editor
                         p.type == AnimatorControllerParameterType.Float))
                     throw new BuildFailedException("The prepared character rig or locomotion phase is missing: " + prefab);
             }
+            KevinSkirmishAssets.ValidatePrepared();
             BuildWindowsScenes(new[] { ReviewScenePath, ScenePath, SoldierScenePath, StreetScenePath },
                 path, BuildOptions.None);
         }

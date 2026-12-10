@@ -24,6 +24,25 @@ public sealed class PrototypeSmokeTests
     private Application.LogCallback navigationLog;
     private readonly List<UnityEngine.Object> transientGaitAssets = new List<UnityEngine.Object>();
 
+    [TestCase(1280, 720)]
+    [TestCase(2560, 1080)]
+    [TestCase(1024, 768)]
+    [TestCase(720, 1280)]
+    public void HudCanvasRemainsCenteredAndInsideTheScreen(int screenWidth, int screenHeight)
+    {
+        MethodInfo getViewport = typeof(PrototypeHud).GetMethod("GetCenteredViewport",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.That(getViewport, Is.Not.Null);
+        Rect viewport = (Rect)getViewport.Invoke(null, new object[] { screenWidth, screenHeight });
+
+        Assert.That(viewport.x, Is.GreaterThanOrEqualTo(0));
+        Assert.That(viewport.y, Is.GreaterThanOrEqualTo(0));
+        Assert.That(viewport.xMax, Is.LessThanOrEqualTo(screenWidth));
+        Assert.That(viewport.yMax, Is.LessThanOrEqualTo(screenHeight));
+        Assert.That(viewport.center.x, Is.EqualTo(screenWidth * 0.5f).Within(0.001f));
+        Assert.That(viewport.center.y, Is.EqualTo(screenHeight * 0.5f).Within(0.001f));
+    }
+
     [UnitySetUp]
     public IEnumerator LoadPrototype()
     {
@@ -63,6 +82,226 @@ public sealed class PrototypeSmokeTests
         Assert.That(NavMesh.CalculatePath(world.Controlled.transform.position, upper.position, NavMesh.AllAreas, path), Is.True);
         Assert.That(path.status, Is.EqualTo(NavMeshPathStatus.PathComplete));
         yield return null;
+    }
+
+    [UnityTest]
+    public IEnumerator SkirmishStartsWithSixSoldiersFinishesAndRestarts()
+    {
+        world.StartSkirmish();
+        world.enabled = false;
+        Assert.That(world.Skirmish, Is.Not.Null);
+        Assert.That(world.Mission, Is.Null);
+        Assert.That(world.Actors.Count, Is.EqualTo(6));
+        Assert.That(world.LivingFriends, Is.EqualTo(3));
+        Assert.That(world.LivingEnemies, Is.EqualTo(3));
+        Assert.That(world.CombatEnabled, Is.True);
+        foreach (SoldierActor actor in world.Actors)
+        {
+            Assert.That(actor.NavigationReady, Is.True);
+            if (!actor.Friendly) actor.TakeShotDamage(100, Vector3.forward);
+        }
+        world.StepSimulation(0.01f);
+        Assert.That(world.Skirmish.Result, Is.EqualTo(SkirmishResult.Victory));
+        Assert.That(world.Simulation.Paused, Is.True);
+        foreach (SoldierActor actor in world.Actors)
+            if (!actor.Friendly) Assert.That(actor.HasFallenVisual, Is.True);
+        world.SetPause(false);
+        Assert.That(world.Simulation.Paused, Is.True);
+        world.Restart();
+        Assert.That(world.Skirmish.Result, Is.EqualTo(SkirmishResult.InProgress));
+        Assert.That(world.LivingFriends, Is.EqualTo(3));
+        Assert.That(world.LivingEnemies, Is.EqualTo(3));
+        Assert.That(world.Controlled.State.GrenadesRemaining, Is.EqualTo(GrenadeRules.StartingCount));
+        yield return null;
+    }
+
+    [UnityTest]
+    public IEnumerator SkirmishWaitsForFatalWoundBeforeScoringAMutualElimination()
+    {
+        world.StartSkirmish();
+        world.enabled = false;
+        foreach (SoldierActor actor in world.Actors) actor.State.TakeDamage(100);
+        Assert.That(world.Controlled.State.IsDying, Is.True);
+        world.StepSimulation(0.1f);
+        Assert.That(world.Skirmish.Result, Is.EqualTo(SkirmishResult.InProgress));
+        world.StepSimulation(SoldierState.LastStandDuration + SquadSimulation.HandoffDuration + 0.1f);
+        Assert.That(world.Skirmish.Result, Is.EqualTo(SkirmishResult.Draw));
+        Assert.That(world.Simulation.Paused, Is.True);
+        yield return null;
+    }
+
+    [UnityTest]
+    public IEnumerator SkirmishGrenadeFuseFreezesOnPauseAndCanHurtBothTeams()
+    {
+        world.StartSkirmish();
+        world.enabled = false;
+        world.SetPause(true);
+        Assert.That(world.TryThrowGrenade(), Is.False);
+        Assert.That(world.Controlled.State.GrenadesRemaining, Is.EqualTo(GrenadeRules.StartingCount));
+        world.SetPause(false);
+        SoldierActor ally = world.Actors[1];
+        SoldierActor enemy = world.Actors[3];
+        Assert.That(NavMesh.SamplePosition(new Vector3(1, 0, -6), out NavMeshHit allyPosition, 1, NavMesh.AllAreas), Is.True);
+        Assert.That(NavMesh.SamplePosition(new Vector3(-1, 0, -6), out NavMeshHit enemyPosition, 1, NavMesh.AllAreas), Is.True);
+        Assert.That(ally.GetComponent<NavMeshAgent>().Warp(allyPosition.position), Is.True);
+        Assert.That(enemy.GetComponent<NavMeshAgent>().Warp(enemyPosition.position), Is.True);
+        Assert.That(world.TryThrowGrenade(), Is.True);
+        Assert.That(world.Controlled.State.GrenadesRemaining, Is.EqualTo(1));
+        GameObject grenade = GameObject.Find("Armed grenade");
+        Assert.That(grenade, Is.Not.Null);
+        grenade.GetComponent<Rigidbody>().isKinematic = true;
+        grenade.transform.position = new Vector3(0, 0.8f, -6);
+        Physics.SyncTransforms();
+        world.SetPause(true);
+        world.StepSimulation(10);
+        Assert.That(ally.State.Health, Is.EqualTo(100));
+        Assert.That(enemy.State.Health, Is.EqualTo(100));
+        Assert.That(grenade.activeSelf, Is.True);
+        world.SetPause(false);
+        world.StepSimulation(GrenadeRules.FuseSeconds - 0.01f);
+        Assert.That(ally.State.Health, Is.EqualTo(100));
+        Assert.That(enemy.State.Health, Is.EqualTo(100));
+        world.StepSimulation(0.02f);
+        Assert.That(ally.State.Health, Is.Zero);
+        Assert.That(enemy.State.Health, Is.Zero);
+        bool friendlyCasualty = false, enemyCasualty = false;
+        foreach (KillFeedEntry entry in world.KillFeed.Entries)
+        {
+            if (!entry.Explosive) continue;
+            if (entry.Victim == ally.State.Name) friendlyCasualty = entry.VictimFriendly;
+            if (entry.Victim == enemy.State.Name) enemyCasualty = !entry.VictimFriendly;
+        }
+        Assert.That(friendlyCasualty, Is.True);
+        Assert.That(enemyCasualty, Is.True);
+        yield return null;
+    }
+
+    [UnityTest]
+    public IEnumerator BlockedGrenadeDoesNotConsumeInventoryAndRestartClearsIt()
+    {
+        world.StartSkirmish();
+        world.enabled = false;
+        GameObject wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        wall.transform.SetParent(world.transform);
+        wall.transform.position = world.Controlled.Eye + world.Controlled.transform.forward * 0.25f;
+        wall.transform.localScale = new Vector3(0.5f, 0.5f, 0.05f);
+        Physics.SyncTransforms();
+        Assert.That(world.TryThrowGrenade(), Is.False);
+        Assert.That(world.Controlled.State.GrenadesRemaining, Is.EqualTo(GrenadeRules.StartingCount));
+        wall.SetActive(false);
+        Physics.SyncTransforms();
+        Assert.That(world.TryThrowGrenade(), Is.True);
+        Assert.That(GameObject.Find("Armed grenade"), Is.Not.Null);
+        world.Restart();
+        Assert.That(GameObject.Find("Armed grenade"), Is.Null);
+        Assert.That(world.Controlled.State.GrenadesRemaining, Is.EqualTo(GrenadeRules.StartingCount));
+        yield return null;
+    }
+
+    [UnityTest]
+    public IEnumerator SkirmishWaitsForAThrownGrenadeBeforeScoring()
+    {
+        world.StartSkirmish();
+        world.enabled = false;
+        Assert.That(world.TryThrowGrenade(), Is.True);
+        GameObject grenade = GameObject.Find("Armed grenade");
+        grenade.GetComponent<Rigidbody>().isKinematic = true;
+        grenade.transform.position = new Vector3(0, 0.8f, -18);
+        foreach (SoldierActor actor in world.Actors)
+            if (!actor.Friendly) actor.State.TakeDamage(100);
+        Physics.SyncTransforms();
+        world.StepSimulation(0.1f);
+        Assert.That(world.Skirmish.Result, Is.EqualTo(SkirmishResult.InProgress));
+        world.StepSimulation(GrenadeRules.FuseSeconds);
+        Assert.That(world.Skirmish.Result, Is.EqualTo(SkirmishResult.Victory));
+        Assert.That(world.Simulation.Paused, Is.True);
+        yield return null;
+    }
+
+    [UnityTest]
+    public IEnumerator SolidCoverBlocksGrenadeDamage()
+    {
+        world.StartSkirmish();
+        world.enabled = false;
+        SoldierActor protectedEnemy = world.Actors[3];
+        SoldierActor exposedEnemy = world.Actors[4];
+        Assert.That(NavMesh.SamplePosition(new Vector3(2, 0, -4), out NavMeshHit protectedPosition, 1, NavMesh.AllAreas), Is.True);
+        Assert.That(NavMesh.SamplePosition(new Vector3(-2, 0, -4), out NavMeshHit exposedPosition, 1, NavMesh.AllAreas), Is.True);
+        Assert.That(protectedEnemy.GetComponent<NavMeshAgent>().Warp(protectedPosition.position), Is.True);
+        Assert.That(exposedEnemy.GetComponent<NavMeshAgent>().Warp(exposedPosition.position), Is.True);
+        Assert.That(world.TryThrowGrenade(), Is.True);
+        GameObject grenade = GameObject.Find("Armed grenade");
+        grenade.GetComponent<Rigidbody>().isKinematic = true;
+        grenade.transform.position = new Vector3(0, 0.8f, -4);
+        GameObject cover = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        cover.transform.SetParent(world.transform);
+        cover.transform.position = new Vector3(1, 1, -4);
+        cover.transform.localScale = new Vector3(0.3f, 2, 2);
+        Physics.SyncTransforms();
+        world.StepSimulation(GrenadeRules.FuseSeconds + 0.01f);
+        Assert.That(protectedEnemy.State.Health, Is.EqualTo(100));
+        Assert.That(exposedEnemy.State.Health, Is.LessThan(100));
+        yield return null;
+    }
+
+    [UnityTest]
+    public IEnumerator GKeyThrowsOnceUntilReleased()
+    {
+        world.StartSkirmish();
+        world.enabled = false;
+        Keyboard previousKeyboard = Keyboard.current;
+        Mouse previousMouse = Mouse.current;
+        InputSettings.BackgroundBehavior background = InputSystem.settings.backgroundBehavior;
+        InputSettings.EditorInputBehaviorInPlayMode routing = InputSystem.settings.editorInputBehaviorInPlayMode;
+        Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+        Mouse mouse = InputSystem.AddDevice<Mouse>();
+        MethodInfo readInput = typeof(PrototypeBootstrap).GetMethod("ReadPlayerInput",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        try
+        {
+            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            InputSystem.settings.editorInputBehaviorInPlayMode =
+                InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+            InputSystem.EnableDevice(keyboard);
+            InputSystem.EnableDevice(mouse);
+            keyboard.MakeCurrent();
+            mouse.MakeCurrent();
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+            InputSystem.QueueStateEvent(mouse, new MouseState());
+            yield return null;
+            readInput.Invoke(world, new object[] { keyboard, mouse });
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.G));
+            yield return null;
+            Assert.That(keyboard.gKey.wasPressedThisFrame, Is.True, "The synthetic G press must reach the input system.");
+            Assert.That(world.Simulation.Paused, Is.False, "The skirmish must remain unpaused for input.");
+            readInput.Invoke(world, new object[] { keyboard, mouse });
+            Assert.That(world.Controlled.State.GrenadesRemaining, Is.EqualTo(1), world.Notification);
+            yield return null;
+            readInput.Invoke(world, new object[] { keyboard, mouse });
+            Assert.That(world.Controlled.State.GrenadesRemaining, Is.EqualTo(1));
+            GameObject grenade = GameObject.Find("Armed grenade");
+            grenade.GetComponent<Rigidbody>().isKinematic = true;
+            grenade.transform.position = new Vector3(0, 0.8f, -18);
+            Physics.SyncTransforms();
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+            yield return null;
+            readInput.Invoke(world, new object[] { keyboard, mouse });
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.G));
+            yield return null;
+            Assert.That(keyboard.gKey.wasPressedThisFrame, Is.True);
+            readInput.Invoke(world, new object[] { keyboard, mouse });
+            Assert.That(world.Controlled.State.GrenadesRemaining, Is.Zero, world.Notification);
+        }
+        finally
+        {
+            InputSystem.RemoveDevice(keyboard);
+            InputSystem.RemoveDevice(mouse);
+            if (previousKeyboard != null && previousKeyboard.added) previousKeyboard.MakeCurrent();
+            if (previousMouse != null && previousMouse.added) previousMouse.MakeCurrent();
+            InputSystem.settings.backgroundBehavior = background;
+            InputSystem.settings.editorInputBehaviorInPlayMode = routing;
+            world.SetPause(true);
+        }
     }
 
     [UnityTest]

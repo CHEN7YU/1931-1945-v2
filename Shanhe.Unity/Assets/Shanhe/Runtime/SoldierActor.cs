@@ -15,6 +15,7 @@ namespace Shanhe.Prototype
         private readonly Dictionary<Stance, Renderer[]> poseVisuals = new Dictionary<Stance, Renderer[]>();
         private Stance bodyStance;
         private Renderer[] refinedRenderers;
+        private KevinSkirmishStudy kevinStudy;
         private Vector3 lastVisualPosition;
         private Transform head;
         private Transform rifle;
@@ -57,9 +58,10 @@ namespace Shanhe.Prototype
         public bool Friendly { get; private set; }
         public float Pitch { get; set; }
         public Vector3 Eye => transform.position + Vector3.up * EyeHeight;
-        public Vector3 Muzzle => RefinedVisual != null && !wasDead ?
-            RefinedVisual.Rifle.TransformPoint(PrototypeArt.ServiceRifleMuzzle) :
-            rifle.TransformPoint(PrototypeArt.PrototypeRifleMuzzle);
+        public Vector3 Muzzle => !wasDead && kevinStudy != null ?
+            kevinStudy.Rifle.TransformPoint(PrototypeArt.ServiceRifleMuzzle) :
+            RefinedVisual != null && !wasDead ? RefinedVisual.Rifle.TransformPoint(PrototypeArt.ServiceRifleMuzzle) :
+                rifle.TransformPoint(PrototypeArt.PrototypeRifleMuzzle);
         public float EyeHeight => State.Stance == Stance.Prone ? 0.43f :
             State.Stance == Stance.Crouching ? 1.03f : 1.62f;
         public bool NavigationReady => agent != null && agent.isActiveAndEnabled && agent.isOnNavMesh;
@@ -144,12 +146,14 @@ namespace Shanhe.Prototype
             agent.avoidancePriority = State.IsPlayerControlled ? 0 : priority;
         }
 
-        public void EnableRefinedVisual()
+        public void EnableRefinedVisual(bool skirmishAppearance = false, int skirmishUniformSlot = 0)
         {
             if (RefinedVisual != null) return;
             if (!State.IsAlive) throw new InvalidOperationException("A refined visual must be attached to a living actor.");
-            GameObject prefab = Resources.Load<GameObject>(Friendly ? "Characters/NraRifleman" : "Characters/OpposingRifleman");
-            if (prefab == null) throw new InvalidOperationException("The licensed rifleman prefab is missing.");
+            string path = Friendly ? (skirmishAppearance ? "Characters/NraRifleman AOAI projection" :
+                "Characters/NraRifleman") : "Characters/OpposingRifleman";
+            GameObject prefab = Resources.Load<GameObject>(path);
+            if (prefab == null) throw new InvalidOperationException("The licensed rifleman prefab is missing: " + path);
             GameObject model = Instantiate(prefab, transform);
             model.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
             RefinedVisual = model.GetComponent<NraRifleman>();
@@ -160,6 +164,20 @@ namespace Shanhe.Prototype
             RefinedVisual.Initialize(actorArt, (phaseSeed >> 8) / 16777216f);
             refinedRenderers = VisibleBodyRenderers(model.transform);
             foreach (Transform part in model.GetComponentsInChildren<Transform>()) part.gameObject.layer = 8;
+            if (skirmishAppearance)
+            {
+                GameObject studyPrefab = Resources.Load<GameObject>("KevinSkirmishPilot");
+                if (studyPrefab == null) throw new InvalidOperationException(
+                    "The local Kevin 3v3 rig is missing. See the 3v3 setup in README.md.");
+                GameObject studyObject = Instantiate(studyPrefab, transform);
+                studyObject.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+                kevinStudy = studyObject.AddComponent<KevinSkirmishStudy>();
+                kevinStudy.Initialize(actorArt, RefinedVisual, skirmishUniformSlot,
+                    nativeAppearancePrefab: Friendly ? null : prefab);
+                foreach (Renderer sourceRenderer in model.GetComponentsInChildren<Renderer>(true))
+                    sourceRenderer.forceRenderingOff = true;
+                foreach (Transform part in studyObject.GetComponentsInChildren<Transform>(true)) part.gameObject.layer = 8;
+            }
             lastVisualPosition = transform.position;
             StepVisuals(0);
             RefreshVisuals(State.IsPlayerControlled);
@@ -173,6 +191,7 @@ namespace Shanhe.Prototype
             lastVisualPosition = transform.position;
             bool aiming = NavigationStatus == "AIMING" || NavigationStatus == "ENGAGING";
             RefinedVisual.DriveCombat(seconds, velocity, aiming && !State.Weapon.IsReloading, rifle, State.Stance, State.Weapon);
+            if (kevinStudy != null) kevinStudy.Step(velocity, State.Stance, State.Weapon);
         }
 
         public void RefreshVisuals(bool controlled)
@@ -215,7 +234,9 @@ namespace Shanhe.Prototype
             {
                 foreach (Renderer visual in visuals) visual.enabled = false;
                 foreach (Renderer visual in poseVisuals[bodyStance]) visual.enabled = false;
-                foreach (Renderer visual in refinedRenderers) visual.enabled = !controlled;
+                foreach (Renderer visual in refinedRenderers) visual.enabled = kevinStudy == null && !controlled;
+                if (kevinStudy != null)
+                    kevinStudy.SetVisible(!controlled);
             }
         }
 
@@ -262,12 +283,21 @@ namespace Shanhe.Prototype
             fallen.SetParent(transform, false);
             if (RefinedVisual != null)
             {
-                foreach (Renderer renderer in refinedRenderers) renderer.enabled = true;
+                foreach (Renderer renderer in refinedRenderers) renderer.enabled = kevinStudy == null;
                 RefinedVisual.Animator.enabled = false;
                 RefinedVisual.enabled = false;
+                Transform corpse = RefinedVisual.transform;
                 Transform dropped = RefinedVisual.Rifle;
+                if (kevinStudy != null)
+                {
+                    kevinStudy.SetVisible(true);
+                    kevinStudy.Animator.enabled = false;
+                    kevinStudy.enabled = false;
+                    corpse = kevinStudy.transform;
+                    dropped = kevinStudy.Rifle;
+                }
                 dropped.SetParent(transform, true);
-                RefinedVisual.transform.SetParent(fallen, false);
+                corpse.SetParent(fallen, false);
                 dropped.GetComponent<ServiceRifleAction>().Refresh(State.Weapon);
                 if (!TryRestFallenPose(fallen, false))
                     Debug.LogWarning($"Fallen rifleman {State.Name} has no clear resting pose at {transform.position}.");
@@ -513,7 +543,7 @@ namespace Shanhe.Prototype
                 requestedFocus = focus;
                 SoldierActor nextTarget = FindVisibleTarget(world.Actors, focus);
                 if (nextTarget != observedTarget) stableAimFor = 0;
-                if (nextTarget != null && nextTarget != observedTarget && world.Mission != null)
+                if (nextTarget != null && nextTarget != observedTarget && world.AdvancingAttackers)
                     nextShot = Mathf.Max(nextShot, now + (Friendly ? 0.35f : 0.9f));
                 observedTarget = nextTarget;
                 if (nextTarget != null)
@@ -549,7 +579,7 @@ namespace Shanhe.Prototype
                 Vector3 heading = aim;
                 heading.y = 0;
                 bool headingReady = Vector3.Angle(transform.forward, heading) < 12;
-                bool followingCoverRoute = !Friendly && world.Mission != null && goalDistance >= 0.55f &&
+                bool followingCoverRoute = !Friendly && world.AdvancingAttackers && goalDistance >= 0.55f &&
                     (brakingForTurn || agent.hasPath && !agent.isStopped);
                 if (!followingCoverRoute) TurnToward(aim, seconds, !stopped);
                 Vector3 rifleAim = observedTarget.Eye -
@@ -568,6 +598,7 @@ namespace Shanhe.Prototype
                 {
                     RefinedVisual.DriveCombat(0, 0, true, rifle, State.Stance, State.Weapon);
                     headingReady &= RefinedVisual.AimBlend >= 1;
+                    if (kevinStudy != null) headingReady &= kevinStudy.WeaponAligned;
                 }
                 bool muzzleBlocked = world.IsMuzzleObstructed(this);
                 Vector3 muzzleAim = observedTarget.Eye - Muzzle;
@@ -576,7 +607,7 @@ namespace Shanhe.Prototype
                 SoldierActor hitActor = muzzleHit ? shot.collider.GetComponentInParent<SoldierActor>() : null;
                 bool clearMuzzleRay = hitActor == observedTarget;
                 bool teammateInLane = hitActor != null && hitActor != this && hitActor.Friendly == Friendly;
-                bool advancePastCover = !Friendly && world.Mission != null && order.Reachable &&
+                bool advancePastCover = !Friendly && world.AdvancingAttackers && order.Reachable &&
                     goalDistance >= 0.55f && !teammateInLane &&
                     (muzzleBlocked || !clearMuzzleRay || followingCoverRoute && !headingReady);
                 if (!advancePastCover)
@@ -612,7 +643,7 @@ namespace Shanhe.Prototype
                             world.ResolveShot(this, origin, direction);
                         }
                         stableAimFor = 0;
-                        nextShot = now + (world.Mission != null && !Friendly ? 2.4f : 1.4f + (Friendly ? 0 : 0.4f));
+                        nextShot = now + (world.AdvancingAttackers && !Friendly ? 2.4f : 1.4f + (Friendly ? 0 : 0.4f));
                     }
                     return;
                 }

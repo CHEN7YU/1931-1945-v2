@@ -30,6 +30,17 @@ __pycache__/
 **/PilotLocomotion.controller
 **/PilotLocomotion.controller.meta
 
+# Local character trials and one-off comparison harness.
+/Shanhe.Unity/Assets/Resources/Characters/Human1Trial/
+/Shanhe.Unity/Assets/Resources/Characters/Human1Trial.meta
+/Shanhe.Unity/Assets/Art/Characters/Human1Trial/*
+!/Shanhe.Unity/Assets/Art/Characters/Human1Trial/README.txt
+!/Shanhe.Unity/Assets/Art/Characters/Human1Trial/README.txt.meta
+/Shanhe.Unity/Assets/Shanhe/Tests/PlayMode/TemporaryKevinAimComparison.cs
+/Shanhe.Unity/Assets/Shanhe/Tests/PlayMode/TemporaryKevinAimComparison.cs.meta
+/Shanhe.Unity/Assets/InitTestScene*.unity
+/Shanhe.Unity/Assets/InitTestScene*.unity.meta
+
 # Public distribution excludes third-party sources whose licences do not allow
 # standalone redistribution, or whose redistribution terms are not yet clear.
 **/KevinSoldierFree/*.fbx

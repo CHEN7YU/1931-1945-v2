@@ -2356,9 +2356,161 @@ public sealed class NraSoldierTests
     }
 
     [UnityTest]
-    public IEnumerator CartridgePouchesRemainOutsideTheAnimatedTunic()
+    public IEnumerator RearNeckMeetsTheCollarWithoutAVisibleGap([Values(false, true)] bool opposing)
     {
         NraRifleman soldier = study.Soldier;
+        GameObject alternate = null;
+        if (opposing)
+        {
+            alternate = Object.Instantiate(Resources.Load<GameObject>("Characters/OpposingRifleman"),
+                soldier.transform.position, soldier.transform.rotation);
+            soldier.gameObject.SetActive(false);
+            soldier = alternate.GetComponent<NraRifleman>();
+            soldier.Initialize(study.GetComponent<PrototypeArt>());
+        }
+        var probes = new List<GameObject>();
+        var meshes = new List<Mesh>();
+        try
+        {
+            foreach (SkinnedMeshRenderer renderer in soldier.GetComponentsInChildren<SkinnedMeshRenderer>())
+            {
+                if (renderer.name != "Licensed human skin" && renderer.name != "Standing tunic collar" &&
+                    renderer.name != "Neck skin under collar") continue;
+                var probe = new GameObject("Rear neck coverage " + renderer.name);
+                var collider = probe.AddComponent<MeshCollider>();
+                var mesh = new Mesh();
+                renderer.BakeMesh(mesh, false);
+                Vector3[] vertices = mesh.vertices;
+                for (int i = 0; i < vertices.Length; i++) vertices[i] = renderer.transform.TransformPoint(vertices[i]);
+                mesh.vertices = vertices;
+                collider.sharedMesh = mesh;
+                probes.Add(probe);
+                meshes.Add(mesh);
+            }
+            Assert.That(probes.Count, Is.EqualTo(3));
+            var gaps = new List<string>();
+            for (float height = 1.52f; height <= 1.61f; height += 0.01f)
+            {
+                Ray ray = new Ray(soldier.transform.TransformPoint(new Vector3(0, height, -0.4f)),
+                    soldier.transform.forward);
+                bool covered = false;
+                foreach (GameObject probe in probes)
+                    covered |= probe.GetComponent<MeshCollider>().Raycast(ray, out _, 0.8f);
+                if (!covered) gaps.Add(height.ToString("F2"));
+            }
+            Assert.That(gaps, Is.Empty, "Uncovered heights behind the neck: " + string.Join(", ", gaps));
+        }
+        finally
+        {
+            foreach (GameObject probe in probes) Object.Destroy(probe);
+            foreach (Mesh mesh in meshes) Object.Destroy(mesh);
+            if (alternate != null)
+            {
+                Object.Destroy(alternate);
+                study.Soldier.gameObject.SetActive(true);
+            }
+        }
+        yield return null;
+    }
+
+    [UnityTest]
+    public IEnumerator ShoulderStrapStaysOnTheTunicAndClearsTheRifleInCombat()
+    {
+        NraRifleman soldier = study.Soldier;
+        SkinnedMeshRenderer strap = null, tunic = null;
+        foreach (SkinnedMeshRenderer renderer in soldier.GetComponentsInChildren<SkinnedMeshRenderer>())
+        {
+            if (renderer.name == "Leather shoulder strap") strap = renderer;
+            if (renderer.name == "Tunic and long sleeves") tunic = renderer;
+        }
+        Assert.That(strap, Is.Not.Null);
+        Assert.That(tunic, Is.Not.Null);
+        var intent = new GameObject("Shoulder strap combat aim");
+        intent.transform.rotation = soldier.transform.rotation;
+        var strapProbe = new GameObject("Shoulder strap rifle clearance");
+        var tunicProbe = new GameObject("Shoulder strap tunic clearance");
+        var strapCollider = strapProbe.AddComponent<MeshCollider>();
+        var tunicCollider = tunicProbe.AddComponent<MeshCollider>();
+        var posedStrap = new Mesh();
+        var posedTunic = new Mesh();
+        var weapon = VisibleRifleGeometry(soldier.Rifle);
+        try
+        {
+            foreach (var phase in new[] {
+                (speed: 0f, aiming: false, stance: Stance.Standing),
+                (speed: 1.5f, aiming: false, stance: Stance.Standing),
+                (speed: 3.15f, aiming: false, stance: Stance.Standing),
+                (speed: 0.8f, aiming: false, stance: Stance.Crouching),
+                (speed: 0f, aiming: true, stance: Stance.Standing)
+            })
+                for (int frame = 0; frame < 32; frame++)
+                {
+                    soldier.DriveCombat(1f / 30, phase.speed, phase.aiming, intent.transform, phase.stance);
+                    yield return null;
+                    if (frame < 16 || frame % 8 != 0) continue;
+                    Assert.That(RifleCrossesTorso(strap, strapCollider, posedStrap, strap.sharedMesh.triangles,
+                        weapon, out string part, out Vector3 crossing), Is.False,
+                        $"{phase}: {part} crosses the strap at {soldier.transform.InverseTransformPoint(crossing):F3}");
+                    tunicCollider.sharedMesh = null;
+                    tunic.BakeMesh(posedTunic, false);
+                    Vector3[] cloth = posedTunic.vertices;
+                    for (int i = 0; i < cloth.Length; i++) cloth[i] = tunic.transform.TransformPoint(cloth[i]);
+                    posedTunic.vertices = cloth;
+                    tunicCollider.sharedMesh = posedTunic;
+                    strapCollider.sharedMesh = null;
+                    strap.BakeMesh(posedStrap, false);
+                    Vector3[] surface = posedStrap.vertices;
+                    Vector3[] rest = strap.sharedMesh.vertices;
+                    BoneWeight[] bindings = strap.sharedMesh.boneWeights;
+                    foreach (int row in new[] { 4, 10, 16, 22, 28, 68, 74, 80, 86, 92 })
+                    {
+                        int index = row * 9 + 4;
+                        Vector3 point = strap.transform.TransformPoint(surface[index]);
+                        BoneWeight binding = bindings[index];
+                        Vector3 center = Vector3.zero;
+                        foreach ((int bone, float weight) in new[] { (binding.boneIndex0, binding.weight0),
+                            (binding.boneIndex1, binding.weight1), (binding.boneIndex2, binding.weight2),
+                            (binding.boneIndex3, binding.weight3) })
+                            if (weight > 0) center += strap.bones[bone].TransformPoint(
+                                strap.sharedMesh.bindposes[bone].MultiplyPoint3x4(new Vector3(0, rest[index].y, -0.012f))) * weight;
+                        Vector3 outward = (point - center).normalized;
+                        Assert.That(tunicCollider.Raycast(new Ray(point + outward * 0.03f, -outward),
+                            out RaycastHit hit, 0.12f), Is.True, $"{phase}: strap row {row} has no tunic underneath");
+                        Assert.That(hit.distance - 0.03f, Is.InRange(-0.003f, 0.025f),
+                            $"{phase}: strap row {row} must not cut into or float away from the tunic");
+                    }
+                    foreach (int row in new[] { 38, 44, 48, 52, 58 })
+                    {
+                        Vector3 point = strap.transform.TransformPoint(surface[row * 9 + 4]);
+                        Vector3 up = soldier.transform.up;
+                        Assert.That(tunicCollider.Raycast(new Ray(point + up * 0.03f, -up),
+                            out RaycastHit hit, 0.12f), Is.True, $"{phase}: strap shoulder row {row} has no tunic underneath");
+                        Assert.That(hit.distance - 0.03f, Is.InRange(-0.003f, 0.015f),
+                            $"{phase}: strap shoulder row {row} must remain close to the tunic");
+                    }
+                }
+        }
+        finally
+        {
+            Object.Destroy(intent);
+            Object.Destroy(strapProbe); Object.Destroy(tunicProbe);
+            Object.Destroy(posedStrap); Object.Destroy(posedTunic);
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator CartridgePouchesRemainOutsideTheAnimatedTunic([Values(false, true)] bool opposing)
+    {
+        NraRifleman soldier = study.Soldier;
+        GameObject alternate = null;
+        if (opposing)
+        {
+            alternate = Object.Instantiate(Resources.Load<GameObject>("Characters/OpposingRifleman"),
+                soldier.transform.position, soldier.transform.rotation);
+            soldier.gameObject.SetActive(false);
+            soldier = alternate.GetComponent<NraRifleman>();
+            soldier.Initialize(study.GetComponent<PrototypeArt>());
+        }
         SkinnedMeshRenderer tunic = null, pouches = null;
         foreach (SkinnedMeshRenderer renderer in soldier.GetComponentsInChildren<SkinnedMeshRenderer>())
         {
@@ -2422,6 +2574,11 @@ public sealed class NraSoldierTests
         {
             soldier.Animator.speed = speed;
             Object.Destroy(probe); Object.Destroy(body); Object.Destroy(leather);
+            if (alternate != null)
+            {
+                Object.Destroy(alternate);
+                study.Soldier.gameObject.SetActive(true);
+            }
         }
     }
 

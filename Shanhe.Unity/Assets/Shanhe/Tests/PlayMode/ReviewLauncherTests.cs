@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using NUnit.Framework;
 using Shanhe.Core;
 using Shanhe.Prototype;
@@ -16,9 +17,359 @@ public sealed class ReviewLauncherTests
 {
     private ReviewLauncher launcher;
 
+#if UNITY_EDITOR
+    private bool hadTrialPreference, trialPreference;
+
+    [UnityTest]
+    public IEnumerator SkirmishCanUseTheHuman1TrialAppearance()
+    {
+        RequireLocalHuman1Asset();
+        const string preference = Human1SkirmishAppearance.EditorPreferenceKey;
+        bool hadPreference = UnityEditor.EditorPrefs.HasKey(preference);
+        bool previous = UnityEditor.EditorPrefs.GetBool(preference);
+        float previousCaptureDelta = Time.captureDeltaTime;
+        try
+        {
+            UnityEditor.EditorPrefs.SetBool(preference, true);
+            Assert.That(launcher.Open(ReviewMode.Skirmish), Is.True);
+            yield return WaitForLoad();
+            var world = UnityEngine.Object.FindFirstObjectByType<PrototypeBootstrap>();
+            Assert.That(world.IsReady, Is.True, world.FatalError);
+            Assert.That(world.Actors.Count, Is.EqualTo(6));
+
+            var clothColors = new Dictionary<SoldierActor, Color>();
+            foreach (SoldierActor actor in world.Actors)
+            {
+                var visual = actor.GetComponentInChildren<KevinSkirmishStudy>(true);
+                Assert.That(visual, Is.Not.Null, actor.name);
+                var transfer = visual.GetComponent<AoaiRigTransfer>();
+                Assert.That(transfer.IsReady, Is.True, actor.name);
+                if (!actor.Friendly)
+                {
+                    Assert.That(transfer.sourcePrefab.name, Is.EqualTo("OpposingRifleman"), actor.name);
+                    continue;
+                }
+                Assert.That(transfer.sourcePrefab.name, Is.EqualTo("Human1Uniform"), actor.name);
+                var skin = Array.Find(visual.Renderers, part => part.name == "Human1") as SkinnedMeshRenderer;
+                Assert.That(skin, Is.Not.Null, actor.name);
+                Assert.That(skin.HasPropertyBlock(), Is.False, "Uniform colors must not tint exposed skin.");
+                Assert.That(skin.rootBone.IsChildOf(visual.Animator.transform), Is.True);
+                Assert.That(Array.IndexOf(skin.bones, visual.Animator.GetBoneTransform(HumanBodyBones.Hips)),
+                    Is.GreaterThanOrEqualTo(0));
+                var originalSkin = Array.Find(transfer.sourcePrefab.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+                    part => part.name == "Human1");
+                Assert.That(skin.sharedMesh, Is.SameAs(originalSkin.sharedMesh),
+                    "The imported skin must retain its own bind poses, not be rebound onto the pilot skeleton.");
+                clothColors.Add(actor, Human1ClothColor(visual));
+                foreach (Renderer renderer in visual.Renderers)
+                    if (renderer is SkinnedMeshRenderer)
+                        Assert.That(Vector3.Distance(renderer.bounds.center, actor.transform.position), Is.LessThan(2.5f),
+                            $"{renderer.name} at {renderer.bounds}; actor at {actor.transform.position}");
+            }
+
+            Assert.That(new HashSet<Color>(clothColors.Values).Count, Is.EqualTo(3),
+                "Each of the three roster slots needs distinct cloth.");
+            SoldierActor first = world.Controlled;
+            Assert.That(world.TryCycleControl(), Is.True);
+            foreach (var entry in clothColors)
+                Assert.That(Human1ClothColor(entry.Key.GetComponentInChildren<KevinSkirmishStudy>(true)),
+                    Is.EqualTo(entry.Value), entry.Key.name);
+            Assert.That(world.TryCycleControl(), Is.True);
+            Assert.That(world.TryCycleControl(), Is.True);
+            Assert.That(world.Controlled, Is.SameAs(first));
+
+            Camera camera = Camera.main;
+            camera.transform.Find("First person viewmodel camera").gameObject.SetActive(false);
+            world.enabled = false;
+            world.SetPause(false);
+            Time.captureDeltaTime = 1f / 30;
+            for (int frame = 0; frame < 30; frame++)
+            {
+                foreach (SoldierActor actor in world.Actors)
+                    if (actor.Friendly) actor.StepVisuals(1f / 30);
+                yield return null;
+            }
+            SoldierActor teammate = world.Actors[1];
+            var sample = teammate.GetComponentInChildren<KevinSkirmishStudy>(true);
+            var intent = (Transform)typeof(SoldierActor).GetField("rifle", BindingFlags.NonPublic |
+                BindingFlags.Instance).GetValue(teammate);
+            intent.rotation = teammate.transform.rotation;
+            Vector3 position = teammate.transform.TransformPoint(new Vector3(1f, 1.35f, 2.5f));
+            camera.transform.SetPositionAndRotation(position,
+                Quaternion.LookRotation(teammate.transform.position + Vector3.up * 0.95f - position));
+            camera.fieldOfView = 48;
+            PrototypeSmokeTests.SaveRifleView("human1-3v3-carry");
+            CaptureHuman1Motion(teammate, sample, "carry");
+            Vector3 pausedRifle = sample.Rifle.position;
+            Time.timeScale = 0;
+            for (int frame = 0; frame < 15; frame++) yield return null;
+            Assert.That(Vector3.Distance(pausedRifle, sample.Rifle.position), Is.LessThan(0.0035f),
+                "The native rig must not drift while paused.");
+            Time.timeScale = 1;
+
+            var firstVisual = first.GetComponentInChildren<KevinSkirmishStudy>(true);
+            firstVisual.SetVisible(true);
+            Vector3 midpoint = (first.transform.position + world.Actors[2].transform.position) * 0.5f;
+            Vector3 squadView = midpoint + teammate.transform.forward * 3.65f + Vector3.up * 1.45f;
+            camera.transform.SetPositionAndRotation(squadView,
+                Quaternion.LookRotation(midpoint + Vector3.up - squadView));
+            camera.fieldOfView = 55;
+            PrototypeSmokeTests.SaveRifleView("human1-3v3-uniforms");
+            firstVisual.SetVisible(false);
+
+            camera.transform.SetPositionAndRotation(position,
+                Quaternion.LookRotation(teammate.transform.position + Vector3.up * 0.95f - position));
+            camera.fieldOfView = 48;
+            foreach (var pose in new[]
+            {
+                (stance: Stance.Standing, aim: true, image: "aim"),
+                (stance: Stance.Crouching, aim: true, image: "crouch"),
+                (stance: Stance.Prone, aim: true, image: "prone"),
+                (stance: Stance.Standing, aim: false, image: "lowered")
+            })
+            {
+                for (int frame = 0; frame < 45; frame++)
+                {
+                    teammate.RefinedVisual.DriveCombat(1f / 30, Vector3.zero, pose.aim, intent,
+                        pose.stance, teammate.State.Weapon);
+                    sample.Step(Vector3.zero, pose.stance, teammate.State.Weapon);
+                    yield return null;
+                }
+                PrototypeSmokeTests.SaveRifleView("human1-3v3-" + pose.image);
+                CaptureHuman1Motion(teammate, sample, pose.image);
+                Assert.That(sample.WeaponAligned, Is.EqualTo(pose.aim), pose.image +
+                    $" left wrist error={Vector3.Distance(sample.Animator.GetBoneTransform(HumanBodyBones.LeftHand).position, sample.CarryLeftTarget):F3}");
+                if (pose.aim) AssertHuman1SightLine(sample);
+            }
+            Transform leftFoot = sample.Animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+            Transform rightFoot = sample.Animator.GetBoneTransform(HumanBodyBones.RightFoot);
+            float minimumStride = float.PositiveInfinity, maximumStride = float.NegativeInfinity;
+            float maximumFootStep = 0;
+            Vector3 previousLeft = leftFoot.position, previousRight = rightFoot.position;
+            for (int frame = 0; frame < 120; frame++)
+            {
+                Vector3 velocity = teammate.transform.forward * 1.5f;
+                teammate.RefinedVisual.DriveCombat(1f / 30, velocity, false, intent, Stance.Standing,
+                    teammate.State.Weapon);
+                sample.Step(velocity, Stance.Standing, teammate.State.Weapon);
+                yield return null;
+                float stride = Vector3.Dot(leftFoot.position - rightFoot.position, teammate.transform.forward);
+                minimumStride = Mathf.Min(minimumStride, stride);
+                maximumStride = Mathf.Max(maximumStride, stride);
+                maximumFootStep = Mathf.Max(maximumFootStep, Vector3.Distance(leftFoot.position, previousLeft),
+                    Vector3.Distance(rightFoot.position, previousRight));
+                previousLeft = leftFoot.position;
+                previousRight = rightFoot.position;
+                if (frame % 3 == 0) CaptureHuman1Motion(teammate, sample, "walk-" + frame);
+            }
+            Assert.That(minimumStride, Is.LessThan(-0.2f));
+            Assert.That(maximumStride, Is.GreaterThan(0.2f), "Both feet must take alternating forward strides.");
+            Assert.That(maximumFootStep, Is.LessThan(0.2f), "The feet must not teleport between animation frames.");
+            TestContext.WriteLine($"Human1 walking: stride range {minimumStride:F3}..{maximumStride:F3}m, " +
+                $"maximum foot movement {maximumFootStep:F3}m per 1/30s.");
+            Assert.That(teammate.State.Weapon.Fire(), Is.EqualTo(WeaponResult.Accepted));
+            teammate.State.Weapon.Tick(0.32f);
+            for (int frame = 0; frame < 15; frame++)
+            {
+                teammate.RefinedVisual.DriveCombat(1f / 30, Vector3.zero, true, intent,
+                    Stance.Standing, teammate.State.Weapon);
+                sample.Step(Vector3.zero, Stance.Standing, teammate.State.Weapon);
+                yield return null;
+            }
+            var action = sample.Rifle.GetComponent<ServiceRifleAction>();
+            Assert.That(action.BoltRetraction, Is.GreaterThan(0.02f));
+            Assert.That(Vector3.Distance(sample.Animator.GetBoneTransform(HumanBodyBones.LeftHand).position,
+                sample.CarryLeftTarget), Is.LessThan(0.035f));
+            CaptureHuman1Motion(teammate, sample, "bolt");
+            teammate.State.Weapon.Tick(0.5f);
+            Assert.That(teammate.State.Weapon.RequestReload(), Is.EqualTo(WeaponResult.Accepted));
+            teammate.State.Weapon.Tick(1.4f);
+            for (int frame = 0; frame < 15; frame++)
+            {
+                teammate.RefinedVisual.DriveCombat(1f / 30, Vector3.zero, false, intent,
+                    Stance.Standing, teammate.State.Weapon);
+                sample.Step(Vector3.zero, Stance.Standing, teammate.State.Weapon);
+                yield return null;
+            }
+            Assert.That(action.LoadingClipVisible, Is.True);
+            CaptureHuman1Motion(teammate, sample, "reload");
+        }
+        finally
+        {
+            Time.captureDeltaTime = previousCaptureDelta;
+            if (hadPreference) UnityEditor.EditorPrefs.SetBool(preference, previous);
+            else UnityEditor.EditorPrefs.DeleteKey(preference);
+        }
+    }
+
+    private static Color Human1ClothColor(KevinSkirmishStudy visual)
+    {
+        var tunic = Array.Find(visual.Renderers, part => part.name == "Tunic and long sleeves");
+        Assert.That(tunic, Is.Not.Null);
+        var properties = new MaterialPropertyBlock();
+        int baseColor = Shader.PropertyToID("_BaseColor");
+        tunic.GetPropertyBlock(properties, 0);
+        return properties.HasColor(baseColor) ? properties.GetColor(baseColor) : tunic.sharedMaterial.GetColor(baseColor);
+    }
+
+    [UnityTest]
+    public IEnumerator Human1AiUsesItsVisibleRifleAfterNativeRetargeting()
+    {
+        RequireLocalHuman1Asset();
+        UnityEditor.EditorPrefs.SetBool(Human1SkirmishAppearance.EditorPreferenceKey, true);
+        try { yield return KevinSkirmishAiUsesTheVisibleMuzzleAndRespectsTeammates(); }
+        finally { UnityEditor.EditorPrefs.SetBool(Human1SkirmishAppearance.EditorPreferenceKey, false); }
+    }
+
+    private static void RequireLocalHuman1Asset()
+    {
+        if (Resources.Load<GameObject>("Characters/Human1Trial/Human1Uniform") == null)
+            Assert.Ignore("Requires the local Human1 trial asset; see Assets/Art/Characters/Human1Trial/README.txt.");
+    }
+
+    [UnityTest]
+    public IEnumerator OpposingSkirmishGaitKeepsItsOwnSkinAndCombatGrip()
+    {
+        Assert.That(launcher.Open(ReviewMode.Skirmish), Is.True);
+        yield return WaitForLoad();
+        PrototypeBootstrap world = UnityEngine.Object.FindFirstObjectByType<PrototypeBootstrap>();
+        Assert.That(world.IsReady, Is.True, world.FatalError);
+        world.enabled = false;
+        world.SetPause(false);
+        float previousCaptureDelta = Time.captureDeltaTime;
+        Time.captureDeltaTime = 1f / 30;
+        var soleMesh = new Mesh();
+        try
+        {
+            SoldierActor enemy = world.Actors[3];
+            foreach (SoldierActor actor in world.Actors)
+                if (actor != enemy) actor.gameObject.SetActive(false);
+            Assert.That(enemy.GetComponent<NavMeshAgent>().Warp(world.Actors[1].transform.position), Is.True);
+            enemy.GetComponent<NavMeshAgent>().enabled = false;
+            enemy.transform.rotation = Quaternion.identity;
+            var visual = enemy.GetComponentInChildren<KevinSkirmishStudy>(true);
+            Assert.That(visual, Is.Not.Null, "The opposing skirmish soldier must use the coherent native animation path.");
+            GameObject original = Resources.Load<GameObject>("Characters/OpposingRifleman");
+            var transfer = visual.GetComponent<AoaiRigTransfer>();
+            Assert.That(transfer.sourcePrefab, Is.SameAs(original), "Enemy art must not be replaced with Human1.");
+            foreach (Renderer part in visual.Renderers)
+            {
+                if (!(part is SkinnedMeshRenderer skin)) continue;
+                var originalSkin = Array.Find(original.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+                    item => item.name == skin.name);
+                Assert.That(originalSkin, Is.Not.Null, skin.name);
+                Assert.That(skin.sharedMesh, Is.SameAs(originalSkin.sharedMesh), skin.name + " bind poses");
+                Assert.That(skin.sharedMaterials, Is.EqualTo(originalSkin.sharedMaterials), skin.name + " enemy materials");
+            }
+            Animator rig = visual.Animator;
+            var intent = (Transform)typeof(SoldierActor).GetField("rifle", BindingFlags.NonPublic |
+                BindingFlags.Instance).GetValue(enemy);
+            intent.rotation = enemy.transform.rotation;
+            Camera camera = Camera.main;
+            camera.transform.Find("First person viewmodel camera").gameObject.SetActive(false);
+            camera.fieldOfView = 42;
+            Vector3 focus = enemy.transform.position + Vector3.up;
+            camera.transform.SetPositionAndRotation(focus + enemy.transform.right * 3.1f,
+                Quaternion.LookRotation(-enemy.transform.right));
+            Transform leftFoot = rig.GetBoneTransform(HumanBodyBones.LeftFoot);
+            Transform rightFoot = rig.GetBoneTransform(HumanBodyBones.RightFoot);
+            var soles = Array.Find(visual.Renderers, part => part.name == "Layered shoe soles") as SkinnedMeshRenderer;
+            Assert.That(Physics.Raycast(enemy.transform.position + Vector3.up * 0.3f, Vector3.down,
+                out RaycastHit ground, 1, 1, QueryTriggerInteraction.Ignore), Is.True);
+            foreach (var movement in new[]
+            {
+                (name: "walk", velocity: Vector3.forward * 1.5f),
+                (name: "jog", velocity: Vector3.forward * 3.15f),
+                (name: "backward", velocity: Vector3.back * 1.5f),
+                (name: "strafe", velocity: Vector3.right * 1.5f)
+            })
+            {
+                float minimumStride = float.PositiveInfinity, maximumStride = float.NegativeInfinity;
+                Vector3 previousLeft = leftFoot.position, previousRight = rightFoot.position;
+                for (int frame = 0; frame < 90; frame++)
+                {
+                    enemy.RefinedVisual.DriveCombat(1f / 30, movement.velocity, false, intent,
+                        Stance.Standing, enemy.State.Weapon);
+                    visual.Step(movement.velocity, Stance.Standing, enemy.State.Weapon);
+                    yield return null;
+                    float stride = Vector3.Dot(leftFoot.position - rightFoot.position, movement.velocity.normalized);
+                    minimumStride = Mathf.Min(minimumStride, stride);
+                    maximumStride = Mathf.Max(maximumStride, stride);
+                    soles.BakeMesh(soleMesh);
+                    float bottom = float.PositiveInfinity;
+                    foreach (Vector3 vertex in soleMesh.vertices)
+                        bottom = Mathf.Min(bottom, soles.transform.TransformPoint(vertex).y);
+                    Assert.That(bottom - ground.point.y, Is.InRange(-0.003f, 0.009f),
+                        movement.name + " must keep the actual supporting shoe sole at ground level.");
+                    float maximumFootStep = movement.name == "jog" ? 0.3f : 0.2f;
+                    Assert.That(Vector3.Distance(leftFoot.position, previousLeft), Is.LessThan(maximumFootStep), movement.name);
+                    Assert.That(Vector3.Distance(rightFoot.position, previousRight), Is.LessThan(maximumFootStep), movement.name);
+                    previousLeft = leftFoot.position;
+                    previousRight = rightFoot.position;
+                    if (frame % 3 == 0) PrototypeSmokeTests.SaveRifleView("opposing-" + movement.name + "-" + frame);
+                }
+                Assert.That(maximumStride - minimumStride, Is.GreaterThan(0.3f), movement.name);
+            }
+            foreach (Stance stance in new[] { Stance.Standing, Stance.Crouching, Stance.Prone })
+            {
+                for (int frame = 0; frame < 45; frame++)
+                {
+                    enemy.RefinedVisual.DriveCombat(1f / 30, Vector3.zero, true, intent,
+                        stance, enemy.State.Weapon);
+                    visual.Step(Vector3.zero, stance, enemy.State.Weapon);
+                    yield return null;
+                }
+                PrototypeSmokeTests.SaveRifleView("opposing-" + stance + "-aim-side");
+                Assert.That(visual.WeaponAligned, Is.True,
+                    "The opposing soldier must still grip and aim its visible rifle: " + stance);
+            }
+        }
+        finally
+        {
+            UnityEngine.Object.Destroy(soleMesh);
+            Time.captureDeltaTime = previousCaptureDelta;
+            world.SetPause(true);
+        }
+    }
+
+    private static void CaptureHuman1Motion(SoldierActor actor, KevinSkirmishStudy visual, string pose)
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SHANHE_RIFLE_REVIEW_PATH"))) return;
+        Camera camera = Camera.main;
+        Vector3 position = camera.transform.position;
+        Quaternion rotation = camera.transform.rotation;
+        Vector3 focus = actor.transform.position + Vector3.up;
+        Vector3 side = focus + actor.transform.right * 3f;
+        camera.transform.SetPositionAndRotation(side, Quaternion.LookRotation(focus - side));
+        PrototypeSmokeTests.SaveRifleView("human1-motion-" + pose + "-side");
+        camera.transform.SetPositionAndRotation(position, rotation);
+    }
+
+    private static void AssertHuman1SightLine(KevinSkirmishStudy visual)
+    {
+        var eyes = Array.Find(visual.Renderers, part => part.name == "Human1 Eyes") as SkinnedMeshRenderer;
+        var mesh = new Mesh();
+        try
+        {
+            eyes.BakeMesh(mesh);
+            Vector3 eye = eyes.transform.TransformPoint(mesh.bounds.center) + visual.transform.right * 0.032f;
+            Vector3 local = visual.Rifle.InverseTransformPoint(eye);
+            Assert.That(Mathf.Abs(local.x), Is.LessThan(0.025f), "The visible eye must align across the rifle sights.");
+            Assert.That(local.y, Is.InRange(0.02f, 0.065f), "The rifle must be below the visible eye, not over the helmet.");
+            Assert.That(local.z, Is.InRange(-0.45f, -0.22f), "The eye must stay behind the receiver.");
+        }
+        finally { UnityEngine.Object.Destroy(mesh); }
+    }
+#endif
+
     [UnitySetUp]
     public IEnumerator LoadMenu()
     {
+#if UNITY_EDITOR
+        hadTrialPreference = UnityEditor.EditorPrefs.HasKey(Human1SkirmishAppearance.EditorPreferenceKey);
+        trialPreference = UnityEditor.EditorPrefs.GetBool(Human1SkirmishAppearance.EditorPreferenceKey);
+        UnityEditor.EditorPrefs.SetBool(Human1SkirmishAppearance.EditorPreferenceKey, false);
+#endif
         yield return SceneManager.LoadSceneAsync(ReviewLauncher.MenuScene);
         yield return null;
         launcher = ReviewLauncher.Instance;
@@ -36,30 +387,47 @@ public sealed class ReviewLauncherTests
         Scene empty = SceneManager.CreateScene("Offline review test cleanup");
         SceneManager.SetActiveScene(empty);
         yield return SceneManager.UnloadSceneAsync(current);
+#if UNITY_EDITOR
+        if (hadTrialPreference) UnityEditor.EditorPrefs.SetBool(Human1SkirmishAppearance.EditorPreferenceKey, trialPreference);
+        else UnityEditor.EditorPrefs.DeleteKey(Human1SkirmishAppearance.EditorPreferenceKey);
+#endif
     }
 
     [UnityTest]
-    public IEnumerator AllFiveEntriesReturnToOneMenuWithoutExtraCamerasOrListeners()
+    public IEnumerator AllSixEntriesReturnToOneMenuWithoutExtraCamerasOrListeners()
     {
         ReviewLauncher original = launcher;
         ControlSettingsStore controls = launcher.Controls;
         foreach (ReviewMode mode in new[] { ReviewMode.Sandbox, ReviewMode.Defense, ReviewMode.Rifleman, ReviewMode.Street,
-            ReviewMode.StreetCombat })
+            ReviewMode.StreetCombat, ReviewMode.Skirmish })
         {
             Assert.That(launcher.Open(mode), Is.True);
             Assert.That(launcher.ReturnToMenu(), Is.False, "A pending load must not accept another navigation.");
             yield return WaitForLoad();
             Assert.That(launcher.InMenu, Is.False);
-            AssertOneCameraAndListener(mode == ReviewMode.StreetCombat ? 2 : 1);
-            if (mode == ReviewMode.Sandbox || mode == ReviewMode.Defense || mode == ReviewMode.StreetCombat)
+            AssertOneCameraAndListener(mode == ReviewMode.Rifleman || mode == ReviewMode.Street ? 1 : 2);
+            if (mode == ReviewMode.Sandbox || mode == ReviewMode.Defense || mode == ReviewMode.StreetCombat ||
+                mode == ReviewMode.Skirmish)
             {
                 PrototypeBootstrap world = UnityEngine.Object.FindFirstObjectByType<PrototypeBootstrap>();
                 Assert.That(world, Is.Not.Null);
                 Assert.That(world.IsReady, Is.True, world.FatalError);
                 Assert.That(world.Controls, Is.SameAs(controls));
+                Assert.That(world.DetailedCharacters, Is.True);
+                foreach (SoldierActor actor in world.Actors)
+                    Assert.That(actor.RefinedVisual, Is.Not.Null, $"{mode}: {actor.name}");
                 Assert.That(world.Controlled.State.Health, Is.EqualTo(100));
                 Assert.That(world.Controlled.State.Weapon.Rounds, Is.EqualTo(5));
-                if (mode != ReviewMode.Sandbox)
+                if (mode == ReviewMode.Skirmish)
+                {
+                    Assert.That(world.Mission, Is.Null);
+                    Assert.That(world.Skirmish, Is.Not.Null);
+                    Assert.That(world.Skirmish.Result, Is.EqualTo(SkirmishResult.InProgress));
+                    Assert.That(world.LivingFriends, Is.EqualTo(3));
+                    Assert.That(world.LivingEnemies, Is.EqualTo(3));
+                    Assert.That(world.CombatEnabled, Is.True);
+                }
+                else if (mode != ReviewMode.Sandbox)
                 {
                     Assert.That(world.Mission, Is.Not.Null);
                     Assert.That(world.Mission.Phase, Is.EqualTo(DefensePhase.Preparing));
@@ -92,6 +460,823 @@ public sealed class ReviewLauncherTests
             Assert.That(UnityEngine.Object.FindFirstObjectByType<PrototypeBootstrap>(), Is.Null);
             Assert.That(UnityEngine.Object.FindFirstObjectByType<WarehouseStreetStudy>(), Is.Null);
             AssertOneCameraAndListener();
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator WarehouseDefenseUsesSkinnedSoldiersAndServiceRifle()
+    {
+        Assert.That(launcher.Open(ReviewMode.Defense), Is.True);
+        yield return WaitForLoad();
+        PrototypeBootstrap world = UnityEngine.Object.FindFirstObjectByType<PrototypeBootstrap>();
+        Assert.That(world.IsReady, Is.True, world.FatalError);
+        Assert.That(world.StreetCombat, Is.False);
+        Assert.That(world.DetailedCharacters, Is.True);
+        Assert.That(world.Mission.Phase, Is.EqualTo(DefensePhase.Preparing));
+        Assert.That(world.Actors.Count, Is.EqualTo(3));
+        SoldierActor teammate = world.Actors[1];
+        Assert.That(teammate.RefinedVisual, Is.Not.Null);
+        Assert.That(teammate.RefinedVisual.Animator.isHuman, Is.True);
+        Assert.That(Array.Exists(teammate.RefinedVisual.GetComponentsInChildren<SkinnedMeshRenderer>(),
+            renderer => renderer.enabled), Is.True);
+        Assert.That(teammate.transform.Find("Head").GetComponent<Renderer>().enabled, Is.False);
+        Assert.That(Camera.main.transform.Find("First person viewmodel camera"), Is.Not.Null);
+
+        world.enabled = false;
+        world.Simulation.SetPaused(false);
+        Time.timeScale = 1;
+        world.Simulation.Tick(0.36f);
+        world.AimRifle(true);
+        Assert.That(world.MuzzleBlocked, Is.False);
+        Assert.That(world.IsAiming, Is.True);
+        world.AimRifle(false);
+        Assert.That(world.TryFireControlled(), Is.EqualTo(WeaponResult.Accepted));
+        Assert.That(world.Controlled.State.Weapon.Rounds, Is.EqualTo(4));
+        world.StepSimulation(12);
+        Assert.That(world.LivingEnemies, Is.EqualTo(3));
+        foreach (SoldierActor actor in world.Actors)
+            Assert.That(actor.RefinedVisual, Is.Not.Null, actor.name);
+
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SHANHE_RIFLE_REVIEW_PATH")))
+        {
+            Camera camera = Camera.main;
+            camera.transform.Find("First person viewmodel camera").gameObject.SetActive(false);
+            Vector3 target = teammate.transform.position + Vector3.up;
+            camera.transform.SetPositionAndRotation(teammate.transform.position + new Vector3(1.7f, 1.4f, 3.2f),
+                Quaternion.LookRotation(target - (teammate.transform.position + new Vector3(1.7f, 1.4f, 3.2f))));
+            foreach (Renderer renderer in teammate.GetComponentsInChildren<Renderer>(true))
+                renderer.enabled = !renderer.transform.IsChildOf(teammate.RefinedVisual.transform);
+            PrototypeSmokeTests.SaveRifleView("warehouse-character-before");
+            teammate.RefreshVisuals(false);
+            PrototypeSmokeTests.SaveRifleView("warehouse-character-after");
+        }
+        world.SetPause(true);
+    }
+
+    [UnityTest]
+    public IEnumerator StreetSkirmishRendersItsActualSkinnedSoldiers()
+    {
+        Assert.That(launcher.Open(ReviewMode.Skirmish), Is.True);
+        yield return WaitForLoad();
+        PrototypeBootstrap world = UnityEngine.Object.FindFirstObjectByType<PrototypeBootstrap>();
+        Assert.That(world.IsReady, Is.True, world.FatalError);
+        Assert.That(world.Actors.Count, Is.EqualTo(6));
+        foreach (SoldierActor actor in world.Actors)
+        {
+            Assert.That(actor.RefinedVisual, Is.Not.Null, actor.name);
+            KevinSkirmishStudy replacement = actor.GetComponentInChildren<KevinSkirmishStudy>(true);
+            Assert.That(replacement, Is.Not.Null, actor.name);
+            SkinnedMeshRenderer[] pieces = replacement.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            SkinnedMeshRenderer tunic = Array.Find(pieces, renderer => renderer.name == "Tunic and long sleeves");
+            Assert.That(tunic, Is.Not.Null, actor.name);
+            if (replacement != null)
+            {
+                Transform hips = replacement.Animator.GetBoneTransform(HumanBodyBones.Hips);
+                if (actor.Friendly)
+                    Assert.That(hips.name, Is.EqualTo("B-hips"), "The default friendly retains the approved Kevin skeleton.");
+                else
+                    Assert.That(hips.name, Does.EndWith(" Pelvis"), "The opponent must retain its own original skeleton.");
+                Assert.That(Array.Exists(tunic.bones, bone => bone == hips), Is.True);
+                foreach (Renderer source in actor.RefinedVisual.GetComponentsInChildren<Renderer>(true))
+                    Assert.That(source.forceRenderingOff, Is.True, "The original driver must remain invisible.");
+            }
+            Assert.That(tunic.sharedMaterial.GetTexture("_BaseMap"), Is.Not.Null, actor.name);
+            Assert.That(tunic.sharedMaterial.GetTexture("_BaseMap").name,
+                Is.EqualTo(actor.Friendly ? "AOAI projected uniform" : "AOAI cotton twill albedo"), actor.name);
+            Assert.That(tunic.sharedMaterial.GetTexture("_BumpMap"), Is.Not.Null, actor.name);
+            Assert.That(tunic.sharedMaterial.GetTexture("_BumpMap").name, Is.EqualTo("AOAI cotton twill normal"), actor.name);
+            if (actor.Friendly)
+            {
+                SkinnedMeshRenderer shoes = Array.Find(pieces, renderer => renderer.name == "Cloth shoes");
+                Assert.That(shoes.sharedMaterial.name, Is.EqualTo("AOAI projected footwear"), actor.name);
+                SkinnedMeshRenderer pouches = Array.Find(pieces, renderer => renderer.name == "Leather cartridge pouches");
+                Assert.That(pouches, Is.Not.Null, actor.name);
+                Assert.That(pouches.sharedMaterial.GetTexture("_BaseMap").name, Is.EqualTo("AOAI worn leather albedo"), actor.name);
+                Assert.That(pouches.sharedMaterial.GetTexture("_BumpMap").name, Is.EqualTo("AOAI worn leather normal"), actor.name);
+            }
+            SkinnedMeshRenderer neck = Array.Find(pieces, renderer => renderer.name == "Neck skin under collar");
+            Assert.That(neck, Is.Not.Null, actor.name);
+            Assert.That(neck.enabled && !neck.forceRenderingOff, Is.EqualTo(actor != world.Controlled), actor.name);
+            SkinnedMeshRenderer strap = Array.Find(pieces,
+                renderer => renderer.name == "Leather shoulder strap");
+            if (actor.Friendly)
+            {
+                Assert.That(strap, Is.Not.Null, actor.name);
+                Assert.That(strap.enabled && !strap.forceRenderingOff, Is.EqualTo(actor != world.Controlled), actor.name);
+                Assert.That(strap.sharedMesh.vertexCount, Is.GreaterThan(0), actor.name);
+            }
+            else Assert.That(strap, Is.Null, "The opposing prototype must not inherit the NRA equipment.");
+        }
+        GameObject arms = Resources.Load<GameObject>("Characters/NraFirstPersonArms");
+        Assert.That(arms, Is.Not.Null);
+        Assert.That(Array.Exists(arms.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+            renderer => renderer.name == "Leather shoulder strap" || renderer.name == "Neck skin under collar"), Is.False);
+        SoldierActor teammate = world.Actors[1];
+        world.enabled = false;
+        world.SetPause(true);
+        foreach (SoldierActor actor in world.Actors)
+            if (actor != teammate) actor.gameObject.SetActive(false);
+        Camera camera = Camera.main;
+        camera.transform.Find("First person viewmodel camera").gameObject.SetActive(false);
+        Vector3 offset = teammate.transform.TransformDirection(new Vector3(1.15f, 1.38f, 2.45f));
+        camera.transform.SetPositionAndRotation(teammate.transform.position + offset,
+            Quaternion.LookRotation(teammate.transform.position + Vector3.up - (teammate.transform.position + offset)));
+        camera.fieldOfView = 50;
+        yield return null;
+        PrototypeSmokeTests.SaveRifleView("skirmish-character-detail");
+        offset = teammate.transform.TransformDirection(new Vector3(-1.15f, 1.38f, -2.45f));
+        Vector3 rearPosition = teammate.transform.position + offset;
+        camera.transform.SetPositionAndRotation(rearPosition,
+            Quaternion.LookRotation(teammate.transform.position + Vector3.up - rearPosition));
+        yield return null;
+        PrototypeSmokeTests.SaveRifleView("skirmish-character-detail-back");
+    }
+
+    [UnityTest]
+    public IEnumerator SkirmishAppearanceSurvivesControlAndRestartWithoutLeakingIntoDefense()
+    {
+        Assert.That(launcher.Open(ReviewMode.Skirmish), Is.True);
+        yield return WaitForLoad();
+        PrototypeBootstrap world = UnityEngine.Object.FindFirstObjectByType<PrototypeBootstrap>();
+        Assert.That(world.IsReady, Is.True, world.FatalError);
+        world.enabled = false;
+        SoldierActor oldControlled = world.Controlled;
+        KevinSkirmishStudy oldVisual = oldControlled.GetComponentInChildren<KevinSkirmishStudy>(true);
+        Assert.That(oldVisual.Renderers[0].forceRenderingOff, Is.True);
+        Assert.That(world.TryCycleControl(), Is.True);
+        Assert.That(oldVisual.Renderers[0].forceRenderingOff, Is.False);
+        SoldierActor casualty = world.Controlled;
+        KevinSkirmishStudy casualtyVisual = casualty.GetComponentInChildren<KevinSkirmishStudy>(true);
+        Assert.That(casualtyVisual.Renderers[0].forceRenderingOff, Is.True);
+        SkinnedMeshRenderer actualTunic = Array.Find(casualtyVisual.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+            part => part.name == "Tunic and long sleeves");
+        Mesh transferredMesh = actualTunic.sharedMesh;
+        casualty.State.TakeDamage(100);
+        world.StepSimulation(2.3f);
+        Assert.That(world.Controlled, Is.Not.SameAs(casualty));
+        SkinnedMeshRenderer tunic = Array.Find(world.Controlled.RefinedVisual.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+            part => part.name == "Tunic and long sleeves");
+        Assert.That(tunic.sharedMaterial.GetTexture("_BaseMap").name, Is.EqualTo("AOAI projected uniform"));
+        Assert.That(casualty.HasFallenVisual, Is.True);
+        Assert.That(casualty.transform.Find("Fallen soldier").GetComponentInChildren<KevinSkirmishStudy>(true),
+            Is.SameAs(casualtyVisual), "The corpse must retain the visible skeleton.");
+        Assert.That(actualTunic.forceRenderingOff, Is.False);
+        Assert.That(casualty.transform.Find("Dropped rifle"), Is.SameAs(casualtyVisual.Rifle));
+
+        SoldierActor enemyCasualty = world.Actors[3];
+        KevinSkirmishStudy enemyVisual = enemyCasualty.GetComponentInChildren<KevinSkirmishStudy>(true);
+        var enemySkin = Array.Find(enemyVisual.Renderers, part => part.name == "Tunic and long sleeves")
+            as SkinnedMeshRenderer;
+        Mesh enemyOriginalMesh = enemySkin.sharedMesh;
+        enemyCasualty.State.TakeDamage(100);
+        world.StepSimulation(2.3f);
+        Assert.That(enemyCasualty.HasFallenVisual, Is.True);
+        Assert.That(enemyCasualty.transform.Find("Fallen soldier").GetComponentInChildren<KevinSkirmishStudy>(true),
+            Is.SameAs(enemyVisual));
+        Assert.That(enemySkin.forceRenderingOff, Is.False);
+        Assert.That(enemyCasualty.transform.Find("Dropped rifle"), Is.SameAs(enemyVisual.Rifle));
+        Assert.That(enemyVisual.Animator.enabled, Is.False);
+
+        world.StartSkirmish();
+        yield return null;
+        yield return null;
+        Assert.That(transferredMesh == null, Is.True, "Restart must release the generated skin mesh.");
+        Assert.That(enemyVisual == null, Is.True, "Restart must release the opposing visible rig and corpse.");
+        Assert.That(enemyOriginalMesh != null, Is.True, "Restart must not destroy the opponent's original asset mesh.");
+        Assert.That(world.LivingFriends, Is.EqualTo(3));
+        foreach (SoldierActor actor in world.Actors)
+        {
+            tunic = Array.Find(actor.RefinedVisual.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+                part => part.name == "Tunic and long sleeves");
+            Assert.That(tunic.sharedMaterial.GetTexture("_BaseMap").name,
+                Is.EqualTo(actor.Friendly ? "AOAI projected uniform" : "AOAI cotton twill albedo"));
+        }
+
+        world.StartDefense();
+        foreach (SoldierActor actor in world.Actors)
+        {
+            tunic = Array.Find(actor.RefinedVisual.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+                part => part.name == "Tunic and long sleeves");
+            Assert.That(tunic.sharedMaterial.GetTexture("_BaseMap").name, Is.EqualTo("AOAI cotton twill albedo"));
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator KevinSkirmishAiUsesTheVisibleMuzzleAndRespectsTeammates()
+    {
+        yield return SkirmishAiUsesTheVisibleMuzzleAndRespectsTeammates(false);
+    }
+
+    [UnityTest]
+    public IEnumerator OpposingSkirmishAiUsesTheVisibleMuzzleAndRespectsTeammates()
+    {
+        yield return SkirmishAiUsesTheVisibleMuzzleAndRespectsTeammates(true);
+    }
+
+    private IEnumerator SkirmishAiUsesTheVisibleMuzzleAndRespectsTeammates(bool opposing)
+    {
+        Assert.That(launcher.Open(ReviewMode.Skirmish), Is.True);
+        yield return WaitForLoad();
+        PrototypeBootstrap world = UnityEngine.Object.FindFirstObjectByType<PrototypeBootstrap>();
+        Assert.That(world.IsReady, Is.True, world.FatalError);
+        world.enabled = false;
+        world.SetPause(false);
+        float previousCaptureDelta = Time.captureDeltaTime;
+        UnityEngine.Random.State previousRandom = UnityEngine.Random.state;
+        Time.captureDeltaTime = 1f / 60;
+        UnityEngine.Random.InitState(1937);
+        try
+        {
+            SoldierActor shooter = world.Actors[opposing ? 3 : 1], blocker = world.Actors[opposing ? 4 : 2],
+                target = world.Actors[opposing ? 1 : 3];
+            KevinSkirmishStudy visual = shooter.GetComponentInChildren<KevinSkirmishStudy>(true);
+            foreach (SoldierActor actor in world.Actors)
+                if (actor != shooter && actor != blocker && actor != target) actor.gameObject.SetActive(false);
+            Vector3 start = world.Actors[1].transform.position;
+            if (opposing) Assert.That(shooter.GetComponent<NavMeshAgent>().Warp(start), Is.True);
+            Assert.That(target.GetComponent<NavMeshAgent>().Warp(start + Vector3.forward * 8), Is.True);
+            Assert.That(blocker.GetComponent<NavMeshAgent>().Warp(start + Vector3.left * 3), Is.True);
+            shooter.transform.rotation = Quaternion.identity;
+            Transform intent = (Transform)typeof(SoldierActor).GetField("rifle", BindingFlags.NonPublic |
+                BindingFlags.Instance).GetValue(shooter);
+            intent.rotation = Quaternion.LookRotation(target.Eye - shooter.Eye);
+            var order = new SquadMoveOrder(start, Vector3.forward, false, false);
+            FieldInfo shotCooldown = typeof(SoldierActor).GetField("nextShot", BindingFlags.NonPublic |
+                BindingFlags.Instance);
+            shotCooldown.SetValue(shooter, float.PositiveInfinity);
+            for (int i = 0; i < 75; i++)
+            {
+                world.Simulation.Tick(1f / 60);
+                shooter.RefinedVisual.DriveCombat(1f / 60, Vector3.zero, true, intent,
+                    Stance.Standing, shooter.State.Weapon);
+                visual.Step(Vector3.zero, Stance.Standing, shooter.State.Weapon);
+                shooter.StepAi(world, order, 1f / 60);
+                yield return null;
+            }
+            Vector3 lane = Vector3.Lerp(shooter.Muzzle, target.Eye, 0.3f);
+            Assert.That(blocker.GetComponent<NavMeshAgent>().Warp(
+                new Vector3(lane.x + (opposing ? 0 : 0.27f), start.y, lane.z)), Is.True);
+            Physics.SyncTransforms();
+            if (opposing)
+            {
+                Vector3 blockedAim = target.Eye - shooter.Muzzle;
+                Assert.That(Physics.Raycast(shooter.Muzzle, blockedAim.normalized, out RaycastHit blockedHit,
+                    blockedAim.magnitude + 0.2f, ~0, QueryTriggerInteraction.Ignore), Is.True);
+                Assert.That(blockedHit.collider.GetComponentInParent<SoldierActor>(), Is.SameAs(blocker));
+            }
+            shotCooldown.SetValue(shooter, (float)world.Simulation.Elapsed);
+            for (int i = 0; i < 180; i++)
+            {
+                world.Simulation.Tick(1f / 60);
+                shooter.StepVisuals(1f / 60);
+                shooter.StepAi(world, order, 1f / 60);
+                shooter.RefreshVisuals(false);
+                yield return null;
+                Assert.That(shooter.State.Weapon.Rounds, Is.EqualTo(5),
+                    $"Blocked frame {i}; muzzle={shooter.Muzzle:F4}; blocker={blocker.transform.position:F4}; " +
+                    $"shooter={shooter.transform.position:F4}; target={target.transform.position:F4}");
+            }
+            if (!opposing)
+            {
+                Vector3 eyeAim = target.Eye - shooter.Eye;
+                Assert.That(Physics.Raycast(shooter.Eye, eyeAim.normalized, out RaycastHit eyeHit,
+                    eyeAim.magnitude + 0.2f, ~0, QueryTriggerInteraction.Ignore), Is.True);
+                Assert.That(eyeHit.collider.GetComponentInParent<SoldierActor>(), Is.SameAs(target));
+                Vector3 muzzleAim = target.Eye - shooter.Muzzle;
+                Assert.That(Physics.Raycast(shooter.Muzzle, muzzleAim.normalized, out RaycastHit muzzleHit,
+                    muzzleAim.magnitude + 0.2f, ~0, QueryTriggerInteraction.Ignore), Is.True);
+                Assert.That(muzzleHit.collider.GetComponentInParent<SoldierActor>(), Is.SameAs(blocker));
+            }
+            Assert.That(shooter.State.Weapon.Rounds, Is.EqualTo(5),
+                "The AI must not shoot through a teammate.");
+            Assert.That(blocker.GetComponent<NavMeshAgent>().Warp(start + Vector3.left * 3), Is.True);
+            Physics.SyncTransforms();
+            bool fired = false;
+            for (int i = 0; i < 300 && !fired; i++)
+            {
+                world.Simulation.Tick(1f / 60);
+                shooter.StepVisuals(1f / 60);
+                shooter.StepAi(world, order, 1f / 60);
+                shooter.RefreshVisuals(false);
+                if (shooter.State.Weapon.Rounds < WeaponState.Capacity)
+                {
+                    fired = true;
+                    Assert.That(visual.WeaponAligned, Is.True);
+                    Assert.That(Vector3.Distance(shooter.Muzzle,
+                        visual.Rifle.TransformPoint(PrototypeArt.ServiceRifleMuzzle)), Is.LessThan(0.001f));
+                    LineRenderer trace = Array.Find(world.GetComponentsInChildren<LineRenderer>(), line => line.name == "Shot");
+                    Assert.That(trace, Is.Not.Null);
+                    Assert.That(Vector3.Distance(trace.GetPosition(0), shooter.Muzzle), Is.LessThan(0.001f),
+                        "The physical trace must originate at the visible rifle.");
+                }
+                yield return null;
+            }
+            Assert.That(fired, Is.True, "The AI must recover and shoot after its teammate clears the lane.");
+        }
+        finally
+        {
+            UnityEngine.Random.state = previousRandom;
+            Time.captureDeltaTime = previousCaptureDelta;
+            world.SetPause(true);
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator KevinProneCrawlTransitionIsContinuous()
+    {
+        Assert.That(launcher.Open(ReviewMode.Skirmish), Is.True);
+        yield return WaitForLoad();
+        PrototypeBootstrap world = UnityEngine.Object.FindFirstObjectByType<PrototypeBootstrap>();
+        Assert.That(world.IsReady, Is.True, world.FatalError);
+        world.enabled = false;
+        world.SetPause(false);
+        float previousCaptureDelta = Time.captureDeltaTime;
+        Time.captureDeltaTime = 1f / 60;
+        var baked = new Mesh();
+        GameObject reviewGround = null;
+        try
+        {
+            SoldierActor actor = world.Actors[1];
+            KevinSkirmishStudy visual = actor.GetComponentInChildren<KevinSkirmishStudy>(true);
+            Transform intent = (Transform)typeof(SoldierActor).GetField("rifle", BindingFlags.NonPublic |
+                BindingFlags.Instance).GetValue(actor);
+            Transform[] joints = {
+                visual.Animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg),
+                visual.Animator.GetBoneTransform(HumanBodyBones.RightLowerLeg),
+                visual.Animator.GetBoneTransform(HumanBodyBones.LeftFoot),
+                visual.Animator.GetBoneTransform(HumanBodyBones.RightFoot)
+            };
+            Vector3[] previous = new Vector3[joints.Length];
+            float maximumStep = 0, minimumSurface = float.PositiveInfinity;
+            float minimumTorsoSurface = float.PositiveInfinity;
+            SkinnedMeshRenderer trousers = Array.Find(visual.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+                skin => skin.name == "Period trousers");
+            SkinnedMeshRenderer tunic = Array.Find(visual.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+                skin => skin.name == "Tunic and long sleeves");
+            Assert.That(Physics.Raycast(actor.transform.position + Vector3.up * 0.3f, Vector3.down,
+                out RaycastHit ground, 1, 1, QueryTriggerInteraction.Ignore), Is.True);
+            for (int frame = 0; frame < 300; frame++)
+            {
+                Stance stance = frame >= 45 && frame < 255 ? Stance.Prone : Stance.Standing;
+                Vector3 velocity = frame >= 100 && frame < 220 ? actor.transform.forward * 0.8f : Vector3.zero;
+                actor.RefinedVisual.DriveCombat(1f / 60, velocity, false, intent, stance, actor.State.Weapon);
+                visual.Step(velocity, stance, actor.State.Weapon);
+                yield return null;
+                if (frame >= 90 && frame < 220 && frame % 5 == 0)
+                {
+                    trousers.BakeMesh(baked);
+                    foreach (Vector3 vertex in baked.vertices)
+                        minimumSurface = Mathf.Min(minimumSurface, trousers.transform.TransformPoint(vertex).y - ground.point.y);
+                    tunic.BakeMesh(baked);
+                    foreach (Vector3 vertex in baked.vertices)
+                        minimumTorsoSurface = Mathf.Min(minimumTorsoSurface,
+                            tunic.transform.TransformPoint(vertex).y - ground.point.y);
+                }
+                if (frame == 90)
+                {
+                    reviewGround = GameObject.CreatePrimitive(PrimitiveType.Plane);
+                    reviewGround.name = "Prone review ground";
+                    reviewGround.transform.position = ground.point;
+                    reviewGround.layer = 8;
+                    reviewGround.GetComponent<Collider>().enabled = false;
+                    foreach (SoldierActor other in world.Actors)
+                    {
+                        if (other == actor) continue;
+                        foreach (Renderer renderer in other.GetComponentsInChildren<Renderer>(true))
+                            renderer.forceRenderingOff = true;
+                    }
+                    Camera camera = Camera.main;
+                    camera.transform.Find("First person viewmodel camera").gameObject.SetActive(false);
+                    Vector3 target = actor.transform.position + Vector3.up * 0.35f +
+                        actor.transform.forward * 0.2f;
+                    Vector3 position = target + actor.transform.right * 3 +
+                        actor.transform.forward * 0.3f + Vector3.up * 0.45f;
+                    camera.cullingMask = 1 << 8;
+                    camera.fieldOfView = 40;
+                    camera.transform.SetPositionAndRotation(position,
+                        Quaternion.LookRotation(target - position, actor.transform.up));
+                    PrototypeSmokeTests.SaveRifleView("kevin-3v3-prone-side");
+                }
+                for (int j = 0; j < joints.Length; j++)
+                {
+                    if (frame > 0) maximumStep = Mathf.Max(maximumStep, Vector3.Distance(previous[j], joints[j].position));
+                    previous[j] = joints[j].position;
+                }
+            }
+            Assert.That(maximumStep, Is.LessThan(0.18f),
+                "The visible leg joints must not jump at the correction threshold or posture transition.");
+            Assert.That(minimumSurface, Is.GreaterThan(-0.05f), "The visible crawling trousers must stay near the ground.");
+            Assert.That(minimumTorsoSurface, Is.GreaterThan(-0.05f),
+                "The visible prone tunic and sleeves must not sink below the ground.");
+            Debug.Log($"KEVIN_PRONE_SURFACE trousers={minimumSurface:F3}m tunic={minimumTorsoSurface:F3}m joints={maximumStep:F3}m");
+        }
+        finally
+        {
+            UnityEngine.Object.Destroy(baked);
+            if (reviewGround != null) UnityEngine.Object.Destroy(reviewGround);
+            Time.captureDeltaTime = previousCaptureDelta;
+            world.SetPause(true);
+        }
+    }
+
+#if UNITY_EDITOR
+    [UnityTest]
+    public IEnumerator KevinCarryAndCombatKeepTheirGripsAndWeaponAction()
+    {
+        Assert.That(launcher.Open(ReviewMode.Skirmish), Is.True);
+        yield return WaitForLoad();
+        PrototypeBootstrap world = UnityEngine.Object.FindFirstObjectByType<PrototypeBootstrap>();
+        Assert.That(world.IsReady, Is.True, world.FatalError);
+        world.enabled = false;
+        world.SetPause(false);
+        float previousCaptureDelta = Time.captureDeltaTime;
+        Time.captureDeltaTime = 1f / 30;
+        try
+        {
+            SoldierActor teammate = world.Actors[1];
+            KevinSkirmishStudy visual = teammate.GetComponentInChildren<KevinSkirmishStudy>(true);
+            Transform right = visual.Animator.GetBoneTransform(HumanBodyBones.RightHand);
+            Transform left = visual.Animator.GetBoneTransform(HumanBodyBones.LeftHand);
+            Transform intent = (Transform)typeof(SoldierActor).GetField("rifle", BindingFlags.NonPublic |
+                BindingFlags.Instance).GetValue(teammate);
+            Camera camera = Camera.main;
+            camera.transform.Find("First person viewmodel camera").gameObject.SetActive(false);
+            Vector3 offset = teammate.transform.TransformDirection(new Vector3(1.15f, 1.38f, 2.45f));
+            camera.transform.SetPositionAndRotation(teammate.transform.position + offset,
+                Quaternion.LookRotation(teammate.transform.position + Vector3.up - (teammate.transform.position + offset)));
+            camera.fieldOfView = 50;
+            for (int i = 0; i < 75; i++)
+            {
+                teammate.StepVisuals(1f / 30);
+                yield return null;
+            }
+            Assert.That(visual.UnadjustedRightHand.y - right.position.y, Is.GreaterThan(0.12f),
+                "The non-aiming firing hand must visibly lower.");
+            Assert.That(Vector3.Distance(left.position, visual.CarryLeftTarget), Is.LessThan(0.08f));
+            PrototypeSmokeTests.SaveRifleView("kevin-3v3-carry");
+            var carryCaptureRenderers = new List<(Renderer renderer, bool forceRenderingOff)>();
+            foreach (SoldierActor other in world.Actors)
+            {
+                if (other == teammate) continue;
+                foreach (Renderer renderer in other.GetComponentsInChildren<Renderer>(true))
+                {
+                    carryCaptureRenderers.Add((renderer, renderer.forceRenderingOff));
+                    renderer.forceRenderingOff = true;
+                }
+            }
+            Vector3 sideTarget = teammate.transform.position + Vector3.up;
+            camera.cullingMask = 1 << 8;
+            Vector3 sidePosition = sideTarget + teammate.transform.right * 2.5f +
+                teammate.transform.forward * 0.12f;
+            camera.transform.SetPositionAndRotation(sidePosition,
+                Quaternion.LookRotation(sideTarget - sidePosition, teammate.transform.up));
+            camera.fieldOfView = 35;
+            PrototypeSmokeTests.SaveRifleView("kevin-3v3-carry-side");
+            camera.orthographic = true;
+            camera.orthographicSize = 1.15f;
+            Vector3 topPosition = sideTarget + Vector3.up * 2.2f +
+                teammate.transform.forward * 0.2f;
+            camera.transform.SetPositionAndRotation(topPosition,
+                Quaternion.LookRotation(sideTarget - topPosition, teammate.transform.forward));
+            PrototypeSmokeTests.SaveRifleView("kevin-3v3-carry-top");
+            camera.orthographic = false;
+            camera.cullingMask = ~0;
+            foreach (var item in carryCaptureRenderers)
+                if (item.renderer != null) item.renderer.forceRenderingOff = item.forceRenderingOff;
+            Vector3 pausedRight = right.position;
+            Time.timeScale = 0;
+            for (int i = 0; i < 120; i++) yield return null;
+            Assert.That(Vector3.Distance(pausedRight, right.position), Is.LessThan(0.0035f));
+            Time.timeScale = 1;
+            camera.transform.SetPositionAndRotation(teammate.transform.position + offset,
+                Quaternion.LookRotation(teammate.transform.position + Vector3.up -
+                    (teammate.transform.position + offset)));
+            camera.fieldOfView = 50;
+            intent.rotation = teammate.transform.rotation;
+            for (int i = 0; i < 75; i++)
+            {
+                teammate.RefinedVisual.DriveCombat(1f / 30, Vector3.zero, true, intent,
+                    Stance.Standing, teammate.State.Weapon);
+                visual.Step(Vector3.zero, Stance.Standing, teammate.State.Weapon);
+                yield return null;
+            }
+            Assert.That(visual.WeaponAligned, Is.True);
+            Assert.That(Vector3.Distance(visual.Rifle.TransformPoint(PrototypeArt.ServiceRifleMuzzle),
+                teammate.RefinedVisual.Rifle.TransformPoint(PrototypeArt.ServiceRifleMuzzle)), Is.LessThan(0.001f));
+            Assert.That(Vector3.Distance(right.position, teammate.RefinedVisual.RightHand.position), Is.LessThan(0.12f));
+            Assert.That(Vector3.Distance(left.position, visual.CarryLeftTarget), Is.LessThan(0.12f));
+            PrototypeSmokeTests.SaveRifleView("kevin-3v3-aim");
+            sideTarget = teammate.transform.position + Vector3.up * 1.2f;
+            sidePosition = sideTarget + teammate.transform.right * 2.5f +
+                teammate.transform.forward * 0.12f;
+            var aimCaptureRenderers = new List<(Renderer renderer, bool forceRenderingOff)>();
+            foreach (SoldierActor other in world.Actors)
+            {
+                if (other == teammate) continue;
+                foreach (Renderer renderer in other.GetComponentsInChildren<Renderer>(true))
+                {
+                    aimCaptureRenderers.Add((renderer, renderer.forceRenderingOff));
+                    renderer.forceRenderingOff = true;
+                }
+            }
+            camera.cullingMask = 1 << 8;
+            camera.transform.SetPositionAndRotation(sidePosition,
+                Quaternion.LookRotation(sideTarget - sidePosition, teammate.transform.up));
+            camera.fieldOfView = 35;
+            PrototypeSmokeTests.SaveRifleView("kevin-3v3-aim-side");
+            camera.cullingMask = ~0;
+            foreach (var item in aimCaptureRenderers)
+                if (item.renderer != null) item.renderer.forceRenderingOff = item.forceRenderingOff;
+            Assert.That(teammate.State.Weapon.Fire(), Is.EqualTo(WeaponResult.Accepted));
+            teammate.State.Weapon.Tick(0.32f);
+            for (int i = 0; i < 10; i++)
+            {
+                teammate.RefinedVisual.DriveCombat(1f / 30, Vector3.zero, true, intent,
+                    Stance.Standing, teammate.State.Weapon);
+                visual.Step(Vector3.zero, Stance.Standing, teammate.State.Weapon);
+                yield return null;
+            }
+            ServiceRifleAction visibleAction = visual.Rifle.GetComponent<ServiceRifleAction>();
+            ServiceRifleAction sourceAction = teammate.RefinedVisual.Rifle.GetComponent<ServiceRifleAction>();
+            Assert.That(visibleAction.BoltRetraction, Is.EqualTo(sourceAction.BoltRetraction).Within(0.001f));
+            Assert.That(visibleAction.BoltRetraction, Is.GreaterThan(0.02f));
+            teammate.State.Weapon.Tick(0.5f);
+            Assert.That(teammate.State.Weapon.RequestReload(), Is.EqualTo(WeaponResult.Accepted));
+            teammate.State.Weapon.Tick(1.4f);
+            for (int i = 0; i < 10; i++)
+            {
+                teammate.RefinedVisual.DriveCombat(1f / 30, Vector3.zero, false, intent,
+                    Stance.Standing, teammate.State.Weapon);
+                visual.Step(Vector3.zero, Stance.Standing, teammate.State.Weapon);
+                yield return null;
+            }
+            Assert.That(visibleAction.LoadingClipVisible, Is.True);
+            Assert.That(visibleAction.LoadingClipVisible, Is.EqualTo(sourceAction.LoadingClipVisible));
+            Assert.That(visibleAction.ReloadProgress, Is.EqualTo(sourceAction.ReloadProgress).Within(0.001f));
+        }
+        finally
+        {
+            Time.captureDeltaTime = previousCaptureDelta;
+            world.SetPause(true);
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator AoaiProjectionCandidateKeepsTheActualSoldierRigAndPoses()
+    {
+        GameObject candidate = Resources.Load<GameObject>("Characters/NraRifleman AOAI projection");
+        GameObject source = Resources.Load<GameObject>("Characters/NraRifleman");
+        Assert.That(candidate, Is.Not.Null, "Prepare the isolated AOAI projection candidate first.");
+        Assert.That(source, Is.Not.Null);
+        Assert.That(launcher.Open(ReviewMode.Skirmish), Is.True);
+        yield return WaitForLoad();
+        PrototypeBootstrap world = UnityEngine.Object.FindFirstObjectByType<PrototypeBootstrap>();
+        Assert.That(world.IsReady, Is.True, world.FatalError);
+        SoldierActor teammate = world.Actors[1];
+        NraRifleman model = teammate.RefinedVisual;
+        KevinSkirmishStudy replacement = teammate.GetComponentInChildren<KevinSkirmishStudy>(true);
+        Assert.That(replacement, Is.Not.Null);
+        Assert.That(candidate.GetComponent<Animator>().avatar, Is.SameAs(model.Animator.avatar));
+
+        string[] names = { "Licensed human skin", "M1935 helmet shell", "Tunic and long sleeves", "Sewn tunic pockets",
+            "Tunic placket and cuffs", "Double stitched garment seams", "Sewn tunic fasteners", "Period trousers",
+            "Cloth leg wraps", "Cloth shoes", "Layered shoe soles" };
+        SkinnedMeshRenderer[] originalParts = source.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+        SkinnedMeshRenderer[] candidateParts = candidate.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+        SkinnedMeshRenderer[] actualParts = model.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+        SkinnedMeshRenderer[] transferredParts = replacement.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+        foreach (string name in names)
+        {
+            SkinnedMeshRenderer original = Array.Find(originalParts, part => part.name == name);
+            SkinnedMeshRenderer projected = Array.Find(candidateParts, part => part.name == name);
+            Assert.That(original, Is.Not.Null, name);
+            Assert.That(projected, Is.Not.Null, name);
+            Assert.That(Array.Find(actualParts, part => part.name == name).sharedMesh,
+                Is.SameAs(projected.sharedMesh), name + " must remain on the 3v3 pose driver");
+            SkinnedMeshRenderer transferred = Array.Find(transferredParts, part => part.name == name);
+            Assert.That(transferred, Is.Not.Null, name);
+            Assert.That(transferred.sharedMesh.vertexCount, Is.EqualTo(projected.sharedMesh.vertexCount), name);
+            Assert.That(transferred.sharedMaterial, Is.SameAs(projected.sharedMaterial), name);
+            Assert.That(projected.bones.Length, Is.EqualTo(original.bones.Length), name);
+            for (int i = 0; i < original.bones.Length; i++)
+                Assert.That(projected.bones[i].name, Is.EqualTo(original.bones[i].name), $"{name}, bone {i}");
+            Assert.That(projected.sharedMesh.vertexCount, Is.EqualTo(original.sharedMesh.vertexCount), name);
+            CollectionAssert.AreEqual(original.sharedMesh.bindposes, projected.sharedMesh.bindposes, name);
+            CollectionAssert.AreEqual(original.sharedMesh.boneWeights, projected.sharedMesh.boneWeights, name);
+            if (name != "Licensed human skin" && name != "M1935 helmet shell")
+                Assert.That(projected.sharedMesh, Is.Not.SameAs(original.sharedMesh), name);
+        }
+
+        world.enabled = false;
+        world.SetPause(true);
+        foreach (SoldierActor actor in world.Actors)
+            if (actor != teammate) actor.gameObject.SetActive(false);
+        replacement.SetVisible(false);
+        foreach (Renderer renderer in model.GetComponentsInChildren<Renderer>(true))
+        {
+            renderer.forceRenderingOff = false;
+            renderer.enabled = true;
+        }
+        Camera camera = Camera.main;
+        camera.transform.Find("First person viewmodel camera").gameObject.SetActive(false);
+        yield return null;
+        foreach (string name in names)
+        {
+            SkinnedMeshRenderer actual = Array.Find(actualParts, part => part.name == name);
+            SkinnedMeshRenderer original = Array.Find(originalParts, part => part.name == name);
+            actual.sharedMesh = original.sharedMesh;
+            actual.sharedMaterials = original.sharedMaterials;
+        }
+        CaptureAoaiProjectionViews(teammate, camera, "before");
+        foreach (string name in names)
+        {
+            SkinnedMeshRenderer original = Array.Find(actualParts, part => part.name == name);
+            SkinnedMeshRenderer projected = Array.Find(candidateParts, part => part.name == name);
+            Transform[] bones = original.bones;
+            original.sharedMesh = projected.sharedMesh;
+            original.sharedMaterials = projected.sharedMaterials;
+            CollectionAssert.AreEqual(bones, original.bones, name + " must keep the actual actor's bones");
+        }
+        Assert.That(Array.Find(actualParts, part => part.name == "Tunic and long sleeves")
+            .sharedMaterial.GetTexture("_BaseMap").name, Is.EqualTo("AOAI projected uniform"));
+        Assert.That(Array.Find(actualParts, part => part.name == "Licensed human skin")
+            .sharedMaterial.GetTexture("_BaseMap").name, Is.EqualTo("AOAI projected face"));
+        Assert.That(Array.Find(actualParts, part => part.name == "M1935 helmet shell")
+            .sharedMaterial.GetTexture("_BaseMap").name, Is.EqualTo("AOAI projected helmet"));
+        Assert.That(Array.Find(actualParts, part => part.name == "Cloth leg wraps")
+            .sharedMaterial.GetTexture("_BaseMap").name, Is.EqualTo("AOAI projected leg wraps"));
+        Assert.That(Array.Find(actualParts, part => part.name == "Cloth shoes")
+            .sharedMaterial.name, Is.EqualTo("AOAI projected footwear"));
+        CaptureAoaiProjectionViews(teammate, camera, "after");
+
+        var aim = new GameObject("AOAI projection pose intent").transform;
+        aim.SetParent(teammate.transform, false);
+        Transform thigh = model.Animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+        for (int i = 0; i < 20; i++) model.DriveCombat(0.02f, 1.5f, false, aim, Stance.Standing);
+        Quaternion walkStart = thigh.localRotation;
+        for (int i = 0; i < 15; i++) model.DriveCombat(0.02f, 1.5f, false, aim, Stance.Standing);
+        Assert.That(Quaternion.Angle(walkStart, thigh.localRotation), Is.GreaterThan(3),
+            "The same bones must animate with the candidate meshes attached.");
+        yield return null;
+        CaptureAoaiProjectionViews(teammate, camera, "walking");
+        Assert.That(teammate.TrySetStance(Stance.Crouching), Is.True);
+        for (int i = 0; i < 40; i++) model.DriveCombat(0.02f, 0.8f, false, aim, Stance.Crouching);
+        float headHeight = model.Animator.GetBoneTransform(HumanBodyBones.Head).position.y - teammate.transform.position.y;
+        Assert.That(headHeight, Is.InRange(0.2f, 1.4f), "The candidate must follow the actual crouch animation.");
+        var baked = new Mesh();
+        try
+        {
+            SkinnedMeshRenderer tunic = Array.Find(actualParts, part => part.name == "Tunic and long sleeves");
+            tunic.BakeMesh(baked);
+            Assert.That(baked.vertexCount, Is.EqualTo(tunic.sharedMesh.vertexCount));
+            Assert.That(baked.bounds.size.magnitude, Is.InRange(0.2f, 4f));
+        }
+        finally { UnityEngine.Object.Destroy(baked); }
+        yield return null;
+        CaptureAoaiProjectionViews(teammate, camera, "crouching");
+    }
+
+    private static void CaptureAoaiProjectionViews(SoldierActor actor, Camera camera, string label)
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SHANHE_RIFLE_REVIEW_PATH"))) return;
+        var views = new[]
+        {
+            (name: "front", offset: new Vector3(1.15f, 1.38f, 2.45f), height: 1.0f, fov: 50f),
+            (name: "back", offset: new Vector3(-1.15f, 1.38f, -2.45f), height: 1.0f, fov: 50f),
+            (name: "face", offset: new Vector3(0.32f, 1.68f, 0.78f), height: 1.63f, fov: 38f)
+        };
+        foreach (var view in views)
+        {
+            Vector3 position = actor.transform.position + actor.transform.TransformDirection(view.offset);
+            camera.transform.SetPositionAndRotation(position,
+                Quaternion.LookRotation(actor.transform.position + Vector3.up * view.height - position));
+            camera.fieldOfView = view.fov;
+            PrototypeSmokeTests.SaveRifleView("aoai-projection-" + label + "-" + view.name);
+        }
+    }
+#endif
+
+    [UnityTest]
+    public IEnumerator StreetSkirmishAcceptsCrouchSprintFireAndGrenadeInput()
+    {
+        Assert.That(launcher.Open(ReviewMode.Skirmish), Is.True);
+        yield return WaitForLoad();
+        PrototypeBootstrap world = UnityEngine.Object.FindFirstObjectByType<PrototypeBootstrap>();
+        world.enabled = false;
+        world.Simulation.SetPaused(false);
+        Time.timeScale = 1;
+        Keyboard previousKeyboard = Keyboard.current;
+        Mouse previousMouse = Mouse.current;
+        InputSettings.BackgroundBehavior background = InputSystem.settings.backgroundBehavior;
+        InputSettings.EditorInputBehaviorInPlayMode routing = InputSystem.settings.editorInputBehaviorInPlayMode;
+        Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+        Mouse mouse = InputSystem.AddDevice<Mouse>();
+        MethodInfo readInput = typeof(PrototypeBootstrap).GetMethod("ReadPlayerInput",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        try
+        {
+            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            InputSystem.settings.editorInputBehaviorInPlayMode =
+                InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+            InputSystem.EnableDevice(keyboard);
+            InputSystem.EnableDevice(mouse);
+            keyboard.MakeCurrent();
+            mouse.MakeCurrent();
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+            InputSystem.QueueStateEvent(mouse, new MouseState());
+            yield return null;
+            readInput.Invoke(world, new object[] { keyboard, mouse });
+
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.LeftCtrl));
+            yield return null;
+            readInput.Invoke(world, new object[] { keyboard, mouse });
+            Assert.That(world.Controlled.State.Stance, Is.EqualTo(Stance.Crouching));
+
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W, Key.LeftShift));
+            yield return null;
+            readInput.Invoke(world, new object[] { keyboard, mouse });
+            Assert.That(world.Controlled.State.Stance, Is.EqualTo(Stance.Standing));
+            Assert.That(world.Controlled.State.IsSprinting, Is.True);
+            world.Simulation.Tick(0.1f);
+
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+            yield return null;
+            readInput.Invoke(world, new object[] { keyboard, mouse });
+            world.Controlled.StopMoving();
+            world.Simulation.Tick(1);
+            InputSystem.QueueStateEvent(mouse, new MouseState { buttons = 1 });
+            yield return null;
+            readInput.Invoke(world, new object[] { keyboard, mouse });
+            Assert.That(world.Controlled.State.Weapon.Rounds, Is.EqualTo(4), world.Notification);
+
+            InputSystem.QueueStateEvent(mouse, new MouseState());
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.G));
+            yield return null;
+            readInput.Invoke(world, new object[] { keyboard, mouse });
+            Assert.That(world.Controlled.State.GrenadesRemaining, Is.EqualTo(1), world.Notification);
+            Assert.That(GameObject.Find("Armed grenade"), Is.Not.Null);
+            Assert.That(world.FatalError, Is.Null);
+        }
+        finally
+        {
+            InputSystem.RemoveDevice(keyboard);
+            InputSystem.RemoveDevice(mouse);
+            if (previousKeyboard != null && previousKeyboard.added) previousKeyboard.MakeCurrent();
+            if (previousMouse != null && previousMouse.added) previousMouse.MakeCurrent();
+            InputSystem.settings.backgroundBehavior = background;
+            InputSystem.settings.editorInputBehaviorInPlayMode = routing;
+            world.SetPause(true);
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator StreetSkirmishAiAdvancesAndExchangesFire()
+    {
+        Assert.That(launcher.Open(ReviewMode.Skirmish), Is.True);
+        yield return WaitForLoad();
+        PrototypeBootstrap world = UnityEngine.Object.FindFirstObjectByType<PrototypeBootstrap>();
+        world.enabled = false;
+        world.Simulation.SetPaused(false);
+        Time.timeScale = 4;
+        UnityEngine.Random.State random = UnityEngine.Random.state;
+        UnityEngine.Random.InitState(1937);
+        try
+        {
+            var starts = new Dictionary<SoldierActor, Vector3>();
+            foreach (SoldierActor actor in world.Actors)
+            {
+                Assert.That(actor.NavigationReady, Is.True, actor.name);
+                if (!actor.Friendly) starts.Add(actor, actor.transform.position);
+            }
+            Assert.That(starts.Count, Is.EqualTo(3));
+            bool advanced = false, friendlyFired = false, enemyFired = false;
+            float realDeadline = Time.realtimeSinceStartup + 30;
+            while (world.Simulation.Elapsed < 45 && Time.realtimeSinceStartup < realDeadline &&
+                !world.Skirmish.Finished && !(advanced && friendlyFired && enemyFired))
+            {
+                world.StepSimulation(Time.deltaTime);
+                foreach (SoldierActor actor in world.Actors)
+                {
+                    if (!actor.Friendly && Vector3.Distance(starts[actor], actor.transform.position) > 0.3f)
+                        advanced = true;
+                    if (actor.State.Weapon.Rounds == WeaponState.Capacity) continue;
+                    if (actor.Friendly) friendlyFired = true;
+                    else enemyFired = true;
+                }
+                yield return null;
+            }
+            foreach (SoldierActor actor in world.Actors)
+                TestContext.WriteLine($"{actor.State.Name}: {actor.transform.position}, " +
+                    $"health {actor.State.Health}, rounds {actor.State.Weapon.Rounds}, {actor.NavigationStatus}");
+            Assert.That(advanced, Is.True, "The opposing team must advance from its street spawn.");
+            Assert.That(friendlyFired, Is.True, "A friendly AI must participate in the firefight.");
+            Assert.That(enemyFired, Is.True, "An opposing AI must participate in the firefight.");
+            Assert.That(world.FatalError, Is.Null);
+        }
+        finally
+        {
+            UnityEngine.Random.state = random;
+            world.SetPause(true);
         }
     }
 

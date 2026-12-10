@@ -42,11 +42,14 @@ namespace Shanhe.Prototype
 
         public static readonly Vector3 DefensePoint = new Vector3(0, 0, -12);
         public bool StreetCombat { get; private set; }
+        public bool DetailedCharacters { get; private set; }
         public Vector3 MissionPoint => StreetCombat ? new Vector3(5.25f, 0.12f, 3.8f) : DefensePoint;
         public const float DefenseRadius = 4;
         public SquadSimulation Simulation { get; private set; }
         public SquadNavigation Navigation { get; private set; }
         public DefenseMission Mission { get; private set; }
+        public SkirmishRound Skirmish { get; private set; }
+        public bool AdvancingAttackers => Mission != null || Skirmish != null;
         public bool ObjectiveContested { get; private set; }
         public PrototypeFeedback Feedback => feedback;
         public KillFeed KillFeed { get; } = new KillFeed();
@@ -99,6 +102,12 @@ namespace Shanhe.Prototype
         {
             if (Simulation != null) throw new InvalidOperationException("Choose the battle environment before initialization.");
             StreetCombat = true;
+            DetailedCharacters = true;
+        }
+        public void ConfigureDetailedCharacters()
+        {
+            if (Simulation != null) throw new InvalidOperationException("Choose character visuals before initialization.");
+            DetailedCharacters = true;
         }
         public void ConfigureControls(ControlSettingsStore settings) =>
             Controls = settings ?? throw new ArgumentNullException(nameof(settings));
@@ -236,11 +245,11 @@ namespace Shanhe.Prototype
             feedback = gameObject.AddComponent<PrototypeFeedback>();
             feedback.Initialize();
             foreach (PrototypeDoor interactiveDoor in doors) feedback.BindDoor(interactiveDoor);
-            viewRifle = StreetCombat ? art.CreateServiceRifle(view.transform) : art.CreateRifle(view.transform, true);
-            rifleRest = StreetCombat ? new Vector3(0.15f, -0.23f, 0.48f) :
+            viewRifle = DetailedCharacters ? art.CreateServiceRifle(view.transform) : art.CreateRifle(view.transform, true);
+            rifleRest = DetailedCharacters ? new Vector3(0.15f, -0.23f, 0.48f) :
                 new Vector3(0.24f, -0.23f, 0.62f);
             viewRifle.localPosition = rifleRest;
-            if (StreetCombat)
+            if (DetailedCharacters)
             {
                 GameObject prefab = Resources.Load<GameObject>("Characters/NraFirstPersonArms");
                 if (prefab == null) throw new InvalidOperationException("Prepare the reused first-person arms prefab.");
@@ -303,7 +312,7 @@ namespace Shanhe.Prototype
             if (!Simulation.InputLocked && keys.yKey.wasPressedThisFrame) TryCycleControl();
             if (!Simulation.InputLocked && !controlled.State.IsDying && keys.tKey.wasPressedThisFrame)
             {
-                if (Mission != null) Report("防守演练中战斗始终开启。");
+                if (AdvancingAttackers) Report("当前对战中战斗始终开启。");
                 else
                 {
                     CombatEnabled = !CombatEnabled;
@@ -339,13 +348,14 @@ namespace Shanhe.Prototype
                 {
                     SquadMoveOrder order = actor.Friendly && controlled != null ?
                         Navigation.GetOrder(actor) :
-                        new SquadMoveOrder(Mission != null && !actor.Friendly ? MissionPoint : actor.transform.position,
+                        new SquadMoveOrder(AdvancingAttackers && !actor.Friendly ? MissionPoint : actor.transform.position,
                             actor.transform.forward, false, false);
                     actor.StepAi(this, order, seconds);
                 }
                 actor.RefreshVisuals(actor == controlled);
             }
             TrimExpiredFallenVisuals();
+            StepGrenades(seconds);
             Simulation.Tick(0);
             SynchronizeControl();
             foreach (PrototypeDoor door in doors) door.Step(seconds);
@@ -356,6 +366,7 @@ namespace Shanhe.Prototype
                 traces.RemoveAt(i);
             }
             if (Mission != null) StepMission(seconds);
+            else if (Skirmish != null) StepSkirmish(seconds);
             else if (Simulation.Controlled == null && !Simulation.IsHandoffActive) SetPause(true);
         }
 
@@ -389,8 +400,21 @@ namespace Shanhe.Prototype
         public void StartDefense()
         {
             if (!IsReady) throw new InvalidOperationException("The prototype must initialize before starting a defense drill.");
+            ResetCombatEncounter();
+            Mission = new DefenseMission();
+            CombatEnabled = true;
+            defenseMarker.SetActive(true);
+            SynchronizeControl();
+            Physics.SyncTransforms();
+            SetPause(false);
+            Report("防守演练：守住蓝色仓库圈。首波进攻将在 12 秒后开始。");
+        }
+
+        private void ResetCombatEncounter(bool skirmishAppearance = false)
+        {
             SetPause(true);
             EndShowcase();
+            ClearGrenades();
             controlled = null;
             foreach (SoldierActor actor in actors)
             {
@@ -403,19 +427,15 @@ namespace Shanhe.Prototype
             KillFeed.Clear();
             foreach (ShotTrace trace in traces) Destroy(trace.Line.gameObject);
             traces.Clear();
-            DeploySquad();
+            DeploySquad(skirmishAppearance);
             Simulation = new SquadSimulation(friends[0].State, friends[1].State, friends[2].State);
             Navigation = new SquadNavigation(friends);
-            Mission = new DefenseMission();
+            Mission = null;
+            Skirmish = null;
             ObjectiveContested = false;
-            CombatEnabled = true;
             focusedEnemy = null;
             holdMarker.gameObject.SetActive(false);
-            defenseMarker.SetActive(true);
-            SynchronizeControl();
-            Physics.SyncTransforms();
-            SetPause(false);
-            Report("防守演练：守住蓝色仓库圈。首波进攻将在 12 秒后开始。");
+            defenseMarker.SetActive(false);
         }
 
         private void StepMission(float seconds)
@@ -603,6 +623,7 @@ namespace Shanhe.Prototype
                 Report(result == WeaponResult.Full ? "弹仓已满。" : "已请求装填。");
             }
             ReadFireInput(mouse);
+            if (Skirmish != null && keys.gKey.wasPressedThisFrame) TryThrowGrenade();
             if (keys.xKey.wasPressedThisFrame) xPressedAt = Time.unscaledTime;
             if (keys.xKey.wasReleasedThisFrame && xPressedAt >= 0)
             {
@@ -736,7 +757,7 @@ namespace Shanhe.Prototype
                 end = hit.point;
                 SoldierActor victim = hit.collider.GetComponentInParent<SoldierActor>();
                 if (victim != null && victim.Friendly != shooter.Friendly &&
-                    victim.TakeShotDamage(Mission != null && !shooter.Friendly ? 35 : 100, direction))
+                    victim.TakeShotDamage(AdvancingAttackers && !shooter.Friendly ? 35 : 100, direction))
                 {
                     if (shooter == controlled) feedback.Hit();
                     if (victim == controlled) feedback.Damage();
@@ -760,7 +781,8 @@ namespace Shanhe.Prototype
         public void SetPause(bool pause)
         {
             if (Simulation == null) return;
-            if (!pause && Mission != null && Mission.Finished && !Simulation.IsCasualtyActive) return;
+            if (!pause && (Mission != null && Mission.Finished || Skirmish != null && Skirmish.Finished) &&
+                !Simulation.IsCasualtyActive) return;
             Simulation.SetPaused(pause);
             Time.timeScale = pause ? 0 : 1;
             Cursor.lockState = pause ? CursorLockMode.None : CursorLockMode.Locked;
@@ -776,6 +798,7 @@ namespace Shanhe.Prototype
 
         public void Restart()
         {
+            if (Skirmish != null) { StartSkirmish(); return; }
             if (Mission != null) { StartDefense(); return; }
             ReturnToSandbox();
         }
@@ -841,7 +864,8 @@ namespace Shanhe.Prototype
             foreach (Material material in materials) if (material != null) Destroy(material);
         }
 
-        private SoldierActor Spawn(string actorName, bool friendly, Vector3 position, Material uniform, Material dark)
+        private SoldierActor Spawn(string actorName, bool friendly, Vector3 position, Material uniform, Material dark,
+            bool skirmishAppearance = false, int skirmishUniformSlot = 0)
         {
             if (!NavMesh.SamplePosition(position, out NavMeshHit hit, 1, NavMesh.AllAreas))
                 throw new InvalidOperationException($"No NavMesh at spawn {actorName}: {position}.");
@@ -850,19 +874,20 @@ namespace Shanhe.Prototype
             actorObject.transform.position = hit.position;
             var actor = actorObject.AddComponent<SoldierActor>();
             actor.Initialize(actorName, friendly, uniform, dark, art);
-            if (StreetCombat) actor.EnableRefinedVisual();
+            if (DetailedCharacters) actor.EnableRefinedVisual(skirmishAppearance, skirmishUniformSlot);
             actor.SetNavigationPriority((friendly ? 30 : 60) + actors.Count);
             actors.Add(actor);
             return actor;
         }
 
-        private void DeploySquad()
+        private void DeploySquad(bool skirmishAppearance = false)
         {
             for (int i = 0; i < 3; i++)
             {
                 Vector3 position = StreetCombat ? new Vector3(5.25f + i * 0.9f, 0.12f, 4 + i % 2 * 1.5f) :
                     i == 0 ? new Vector3(0, 0, -9) : new Vector3(i == 1 ? -2 : 2, 0, -11);
-                SoldierActor actor = Spawn($"0{i + 1}号步枪兵", true, position, friendlyUniform, equipment);
+                SoldierActor actor = Spawn($"0{i + 1}号步枪兵", true, position, friendlyUniform, equipment,
+                    skirmishAppearance, skirmishUniformSlot: i);
                 if (StreetCombat) actor.transform.rotation = Quaternion.Euler(0, 180, 0);
                 friends.Add(actor);
             }

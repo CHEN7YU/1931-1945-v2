@@ -5,6 +5,9 @@ namespace Shanhe.Prototype
 {
     public sealed class PrototypeHud : MonoBehaviour
     {
+        private const float CanvasWidth = 1280f;
+        private const float CanvasHeight = 720f;
+
         private PrototypeBootstrap world;
         private GUIStyle label;
         private GUIStyle title;
@@ -50,11 +53,13 @@ namespace Shanhe.Prototype
                 return;
             }
             Matrix4x4 previous = GUI.matrix;
-            float scale = Mathf.Min(Screen.width / 1280f, Screen.height / 720f);
-            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
+            Rect viewport = GetCenteredViewport(Screen.width, Screen.height);
+            float scale = viewport.width / CanvasWidth;
+            GUI.matrix = Matrix4x4.TRS(viewport.position, Quaternion.identity,
+                new Vector3(scale, scale, 1));
             if (world.Simulation.IsHandoffActive && world.FatalError == null)
             {
-                DrawCasualtyTransition(scale);
+                DrawCasualtyTransition(viewport);
                 GUI.matrix = previous;
                 return;
             }
@@ -68,9 +73,10 @@ namespace Shanhe.Prototype
                 GUI.matrix = previous;
                 return;
             }
-            if (world.Controlled != null && world.Controlled.State.IsDying) DrawDying(scale);
+            if (world.Controlled != null && world.Controlled.State.IsDying) DrawDying(viewport);
             GUI.Box(new Rect(12, 12, 450, 100), "");
             GUI.Label(new Rect(24, 17, 430, 42),
+                world.Skirmish != null ? "山河 | 三对三街区对战" :
                 world.StreetCombat ? "山河 | 精细街区实战预览" : "山河 | 仓库战斗切片", title);
             GUI.Label(new Rect(24, 61, 430, 38),
                 $"命令：{world.OrderLabel} | 战斗：{(world.CombatEnabled ? "开启" : "关闭")} | {world.Simulation.Elapsed:F1}秒", label);
@@ -84,6 +90,7 @@ namespace Shanhe.Prototype
                 statusY += 28;
             }
             if (world.Mission != null) DrawMissionStatus();
+            if (world.Skirmish != null) DrawSkirmishStatus();
             DrawMap();
             DrawKillFeed();
             float row = 572;
@@ -106,7 +113,8 @@ namespace Shanhe.Prototype
                 GUI.Label(new Rect(status.x + 10, status.y + 5, status.width - 20, status.height - 10),
                     $"体力 {world.Controlled.State.Stamina:F0}%" + (world.StreetCombat ? " | " : "\n") +
                     $"弹药 {world.Controlled.State.Weapon.Rounds}/5" +
-                    (world.StreetCombat ? " | Ctrl 蹲姿 / Z 卧姿" : ""), label);
+                    (world.Skirmish != null ? $" | 手雷 {world.Controlled.State.GrenadesRemaining} / G" :
+                        world.StreetCombat ? " | Ctrl 蹲姿 / Z 卧姿" : ""), label);
             }
             if (world.Feedback != null && world.Feedback.ShowingHit)
                 GUI.Label(new Rect(630, 345, 30, 30), "x", title);
@@ -132,11 +140,11 @@ namespace Shanhe.Prototype
             }
             if (world.Feedback != null && world.Feedback.ShowingDamage)
             {
-                Vector2 size = new Vector2(Screen.width / scale, Screen.height / scale);
-                DrawColor(new Rect(0, 0, size.x, 9), new Color(1, 0.1f, 0.05f, 0.8f));
-                DrawColor(new Rect(0, size.y - 9, size.x, 9), new Color(1, 0.1f, 0.05f, 0.8f));
-                DrawColor(new Rect(0, 0, 9, size.y), new Color(1, 0.1f, 0.05f, 0.8f));
-                DrawColor(new Rect(size.x - 9, 0, 9, size.y), new Color(1, 0.1f, 0.05f, 0.8f));
+                Rect screen = GetScreenRect(viewport, scale);
+                DrawColor(new Rect(screen.x, screen.y, screen.width, 9), new Color(1, 0.1f, 0.05f, 0.8f));
+                DrawColor(new Rect(screen.x, screen.yMax - 9, screen.width, 9), new Color(1, 0.1f, 0.05f, 0.8f));
+                DrawColor(new Rect(screen.x, screen.y, 9, screen.height), new Color(1, 0.1f, 0.05f, 0.8f));
+                DrawColor(new Rect(screen.xMax - 9, screen.y, 9, screen.height), new Color(1, 0.1f, 0.05f, 0.8f));
             }
             if (world.Feedback != null &&
                 GUI.Button(new Rect(12, 526, 156, 32), world.Feedback.SoundEnabled ? "声音：开启" : "声音：关闭", button))
@@ -151,14 +159,19 @@ namespace Shanhe.Prototype
             }
             if (world.Simulation.Paused || world.Simulation.Controlled == null || world.FatalError != null)
             {
-                bool finished = world.Mission != null && world.Mission.Finished &&
+                bool defenseFinished = world.Mission != null && world.Mission.Finished &&
                     !world.Simulation.IsCasualtyActive;
+                bool skirmishFinished = world.Skirmish != null && world.Skirmish.Finished &&
+                    !world.Simulation.IsCasualtyActive;
+                bool finished = defenseFinished || skirmishFinished;
                 var pauseArea = new Rect(295, 160, 690, 440);
                 DrawColor(pauseArea, new Color(0.025f, 0.035f, 0.04f, 0.96f));
                 GUI.Box(pauseArea, "");
                 GUI.Label(new Rect(325, 180, 630, 40),
                     world.FatalError != null ? "原型运行错误" :
-                    finished ? world.Mission.Phase == DefensePhase.Won ? "防守演练完成" : "防守失败" :
+                    defenseFinished ? world.Mission.Phase == DefensePhase.Won ? "防守演练完成" : "防守失败" :
+                    skirmishFinished ? world.Skirmish.Result == SkirmishResult.Victory ? "三对三获胜" :
+                        world.Skirmish.Result == SkirmishResult.Defeat ? "三对三失败" : "三对三平局" :
                     world.Simulation.Controlled == null ? "小队全部阵亡" : "已暂停 / 操作说明", title);
                 ReviewLauncher launcher = ReviewLauncher.Instance;
                 if (launcher != null && !finished && world.FatalError == null)
@@ -169,32 +182,40 @@ namespace Shanhe.Prototype
                     GUI.matrix = previous;
                     return;
                 }
-                string results = finished ? world.MissionResult +
+                string results = defenseFinished ? world.MissionResult +
                     $"\n\n用时：{world.Mission.Elapsed:F1}秒 / 180秒" +
                     $"\n敌军伤亡：{world.EnemyCasualties} / 12" +
                     $"\n小队存活：{world.LivingFriends} / 3" +
-                    "\n\n这是实验性防守演练，不是完整历史战役。" : null;
+                    "\n\n这是实验性防守演练，不是完整历史战役。" :
+                    skirmishFinished ? $"用时：{world.Skirmish.Elapsed:F1}秒 / 180秒" +
+                    $"\n敌军存活：{world.LivingEnemies} / 3" +
+                    $"\n小队存活：{world.LivingFriends} / 3" +
+                    "\n\n离线 AI 对战雏形，不包含联机。" : null;
                 GUI.Label(new Rect(325, 230, 630, 210),
                     world.FatalError ?? results ?? "WASD 移动 | 鼠标观察 | 左键射击 | 右键瞄准\n" +
                     "R 装填 | Y 切换存活队员 | Shift 冲刺 | C 慢走\n" +
                     (world.StreetCombat ? "Ctrl 蹲姿 | Z 卧姿 | Esc 暂停\n敌军样板已接入；军装细节与倒地动作待补\n" :
                         "Ctrl 蹲姿 | Z 卧倒 | F 开关门 | Esc 暂停\n") +
                     "短按 X 守点/集火敌兵 | 按住 X 再松开：跟随\n" +
-                    (world.Mission == null ? "T 切换战斗（初始关闭）| F5 重新开始\n\n" :
+                    (world.Skirmish != null ? "G 投手雷（可伤自己和队友）| F5 重新开始\n\n" :
+                        world.Mission == null ? "T 切换战斗（初始关闭）| F5 重新开始\n\n" :
                         "守住蓝色仓库圈 | 三波进攻 | F5 新演练\n\n") +
                     (world.StreetCombat ? "Esc 暂停 | 免费复用人物与动作的整合预览" :
                         "F2 场景展示 | 本地免费素材与合成音效"), label);
                 if (!finished && world.FatalError == null && world.Simulation.Controlled != null &&
                     GUI.Button(new Rect(325, 455, 290, 42), "继续 / 捕获鼠标", button))
                     world.SetPause(false);
-                if (GUI.Button(new Rect(645, 455, 290, 42), finished ? "新防守演练" : "重新开始", button))
+                if (GUI.Button(new Rect(645, 455, 290, 42),
+                    skirmishFinished ? "再来一局" : defenseFinished ? "新防守演练" : "重新开始", button))
                     world.Restart();
-                if (world.FatalError == null && world.Mission == null &&
+                if (world.FatalError == null && world.Mission == null && world.Skirmish == null &&
                     GUI.Button(new Rect(325, 540, 610, 42), "开始防守演练（新小队 / 战斗开启）", button))
                     world.StartDefense();
-                if (world.Mission != null &&
-                    GUI.Button(new Rect(325, 540, 610, 42), "返回三对三沙盘", button))
-                    world.ReturnToSandbox();
+                if (world.Mission != null || world.Skirmish != null)
+                {
+                    if (GUI.Button(new Rect(325, 540, 610, 42), "返回三对三沙盘", button))
+                        world.ReturnToSandbox();
+                }
                 if (!world.StreetCombat && world.FatalError == null &&
                     GUI.Button(new Rect(325, 505, launcher == null ? 610 : 295, 28), "场景展示 / F2", button))
                     world.StartShowcase();
@@ -205,12 +226,13 @@ namespace Shanhe.Prototype
             GUI.matrix = previous;
         }
 
-        private void DrawDying(float scale)
+        private void DrawDying(Rect viewport)
         {
             SoldierState soldier = world.Controlled.State;
-            Vector2 size = new Vector2(Screen.width / scale, Screen.height / scale);
-            Vector2 center = size * 0.5f;
-            DrawColor(new Rect(0, 0, size.x, size.y),
+            float scale = viewport.width / CanvasWidth;
+            Rect screen = GetScreenRect(viewport, scale);
+            Vector2 center = new Vector2(CanvasWidth, CanvasHeight) * 0.5f;
+            DrawColor(screen,
                 new Color(0.18f, 0.012f, 0.008f, soldier.DyingProgress * 0.65f));
             DrawColor(new Rect(center.x - 250, center.y - 160, 500, 50),
                 new Color(0.025f, 0.018f, 0.016f, 0.92f));
@@ -223,16 +245,17 @@ namespace Shanhe.Prototype
                 "\n已禁止移动、装填和切换队员。", centeredLabel);
         }
 
-        private void DrawCasualtyTransition(float scale)
+        private void DrawCasualtyTransition(Rect viewport)
         {
             SquadSimulation squad = world.Simulation;
-            Vector2 size = new Vector2(Screen.width / scale, Screen.height / scale);
-            Vector2 center = size * 0.5f;
+            float scale = viewport.width / CanvasWidth;
+            Rect screen = GetScreenRect(viewport, scale);
+            Vector2 center = new Vector2(CanvasWidth, CanvasHeight) * 0.5f;
             float fade = Mathf.Clamp01(squad.HandoffElapsed / SquadSimulation.AutomaticSelectionTime);
             Color shade = squad.IsRepeatedCasualty ? Color.black :
                 Color.Lerp(new Color(0.18f, 0.012f, 0.008f), Color.black, fade);
             shade.a = squad.HandoffOpacity;
-            DrawColor(new Rect(0, 0, size.x, size.y), shade);
+            DrawColor(screen, shade);
             if (squad.HandoffElapsed >= SquadSimulation.AutomaticSelectionTime)
             {
                 Color previous = GUI.color;
@@ -248,11 +271,25 @@ namespace Shanhe.Prototype
             }
             if (squad.Paused)
             {
-                GUI.Label(new Rect(center.x - 180, size.y - 160, 500, 35),
+                GUI.Label(new Rect(center.x - 180, CanvasHeight - 160, 500, 35),
                     "已暂停，接管倒计时已冻结。", label);
-                if (GUI.Button(new Rect(center.x - 170, size.y - 110, 340, 42), "继续接管 / 捕获鼠标", button))
+                if (GUI.Button(new Rect(center.x - 170, CanvasHeight - 110, 340, 42), "继续接管 / 捕获鼠标", button))
                     world.SetPause(false);
             }
+        }
+
+        private static Rect GetCenteredViewport(int screenWidth, int screenHeight)
+        {
+            float scale = Mathf.Min(screenWidth / CanvasWidth, screenHeight / CanvasHeight);
+            float width = CanvasWidth * scale;
+            float height = CanvasHeight * scale;
+            return new Rect((screenWidth - width) * 0.5f, (screenHeight - height) * 0.5f, width, height);
+        }
+
+        private static Rect GetScreenRect(Rect viewport, float scale)
+        {
+            return new Rect(-viewport.x / scale, -viewport.y / scale,
+                Screen.width / scale, Screen.height / scale);
         }
 
         private void DrawMissionStatus()
@@ -274,6 +311,16 @@ namespace Shanhe.Prototype
             GUI.color = previous;
         }
 
+        private void DrawSkirmishStatus()
+        {
+            GUI.Box(new Rect(478, 12, 432, 100), "");
+            GUI.Label(new Rect(490, 17, 408, 30), "三对三 / 消灭敌方", label);
+            GUI.Label(new Rect(490, 47, 408, 30),
+                $"我方 {world.LivingFriends}/3  |  敌方 {world.LivingEnemies}/3", label);
+            GUI.Label(new Rect(490, 77, 408, 30),
+                $"剩余 {Mathf.Max(0, SkirmishRound.TimeLimit - (float)world.Skirmish.Elapsed):F0} 秒", label);
+        }
+
         private void DrawKillFeed()
         {
             float y = 124;
@@ -282,12 +329,16 @@ namespace Shanhe.Prototype
                 DrawColor(new Rect(12, y, 270, 26), new Color(0.025f, 0.035f, 0.04f, 0.96f));
                 GUI.Label(new Rect(20, y + 3, 104, 22), entry.Attacker,
                     entry.AttackerFriendly ? friendlyFeed : enemyFeed);
-                DrawColor(new Rect(130, y + 10, 30, 2), new Color(0.78f, 0.8f, 0.8f));
-                DrawColor(new Rect(129, y + 12, 16, 3), new Color(0.62f, 0.43f, 0.25f));
-                DrawColor(new Rect(125, y + 13, 6, 6), new Color(0.62f, 0.43f, 0.25f));
-                DrawColor(new Rect(143, y + 15, 5, 3), new Color(0.78f, 0.8f, 0.8f));
+                if (entry.Explosive) GUI.Label(new Rect(132, y + 3, 28, 22), "雷", small);
+                else
+                {
+                    DrawColor(new Rect(130, y + 10, 30, 2), new Color(0.78f, 0.8f, 0.8f));
+                    DrawColor(new Rect(129, y + 12, 16, 3), new Color(0.62f, 0.43f, 0.25f));
+                    DrawColor(new Rect(125, y + 13, 6, 6), new Color(0.62f, 0.43f, 0.25f));
+                    DrawColor(new Rect(143, y + 15, 5, 3), new Color(0.78f, 0.8f, 0.8f));
+                }
                 GUI.Label(new Rect(170, y + 3, 104, 22), entry.Victim,
-                    entry.AttackerFriendly ? enemyFeed : friendlyFeed);
+                    entry.VictimFriendly ? friendlyFeed : enemyFeed);
                 y += 30;
             }
         }

@@ -8,7 +8,7 @@ using UnityEngine.SceneManagement;
 
 namespace Shanhe.Prototype
 {
-    public enum ReviewMode { Sandbox, Defense, Rifleman, Street, StreetCombat }
+    public enum ReviewMode { Sandbox, Defense, Rifleman, Street, StreetCombat, Skirmish }
 
     public sealed class ReviewLauncher : MonoBehaviour
     {
@@ -69,7 +69,10 @@ namespace Shanhe.Prototype
             if (world != null)
             {
                 world.ConfigureControls(Controls);
-                if (requestedMode == ReviewMode.StreetCombat) world.ConfigureStreetCombat();
+                if (requestedMode == ReviewMode.StreetCombat || requestedMode == ReviewMode.Skirmish)
+                    world.ConfigureStreetCombat();
+                else if (requestedMode == ReviewMode.Sandbox || requestedMode == ReviewMode.Defense)
+                    world.ConfigureDetailedCharacters();
             }
         }
 
@@ -88,7 +91,8 @@ namespace Shanhe.Prototype
             requestedMode = mode;
             string scene = mode == ReviewMode.Rifleman ? RiflemanScene :
                 mode == ReviewMode.Street ? StreetScene : SquadScene;
-            return BeginLoad(scene, mode == ReviewMode.Defense || mode == ReviewMode.StreetCombat);
+            return BeginLoad(scene, mode == ReviewMode.Defense || mode == ReviewMode.StreetCombat ||
+                mode == ReviewMode.Skirmish);
         }
 
         public bool ReturnToMenu() => BeginLoad(MenuScene, false);
@@ -126,6 +130,7 @@ namespace Shanhe.Prototype
                         (world == null ? "missing bootstrap" : world.FatalError);
                     Debug.LogError(Error);
                 }
+                else if (requestedMode == ReviewMode.Skirmish) world.StartSkirmish();
                 else world.StartDefense();
             }
             IsLoading = false;
@@ -146,22 +151,24 @@ namespace Shanhe.Prototype
                     new Vector3((Screen.width - 1280 * scale) * 0.5f, (Screen.height - 720 * scale) * 0.5f),
                     Quaternion.identity, Vector3.one * scale);
                 GUI.Label(new Rect(76, 44, 1128, 76), "山河 1931–1945", heading);
-                GUI.Label(new Rect(80, 120, 1100, 52), "离线可玩切片 / OFFLINE REVIEW", label);
+                GUI.Label(new Rect(80, 120, 1100, 35), "离线可玩切片 / OFFLINE REVIEW", label);
                 if (IsLoading) GUI.Label(new Rect(80, 245, 1100, 100), "正在载入，请稍候……", heading);
                 else
                 {
                     if (ControlsOpen) DrawControls(new Rect(100, 192, 920, 360));
                     else
                     {
-                        DrawEntry(172, "精细人物街区实战（预览）", ReviewMode.StreetCombat,
+                        DrawEntry(160, "三对三街区对战（雏形）", ReviewMode.Skirmish,
+                            "玩家与两名 AI 队友对战三名 AI 敌人；射击、下蹲、冲刺和手雷。\n全员淘汰获胜，180 秒未分胜负为平局；离线，无联机。");
+                        DrawEntry(228, "精细人物街区实战（预览）", ReviewMode.StreetCombat,
                             "双方步枪兵、走跑、蹲卧与举枪接入真实街景防守、弹药、伤害和接管。\n含第一人称双手与装填预演；敌军为复用样板，军装细节与倒地动作待补。");
-                        DrawEntry(250, "小队沙盘", ReviewMode.Sandbox,
-                            "三人小队：移动、跟随守点、枪口遮挡、阵亡接管。\n战斗角色仍为几何占位体，不是下方展示中的精细士兵。");
-                        DrawEntry(328, "仓库防守演练", ReviewMode.Defense,
+                        DrawEntry(296, "小队沙盘", ReviewMode.Sandbox,
+                            "三人小队：移动、跟随守点、枪口遮挡、阵亡接管。\n使用现有骨骼人物和第一人称手臂；服装与动作仍是原型。");
+                        DrawEntry(364, "仓库防守演练", ReviewMode.Defense,
                             "12 秒准备、三波进攻、守住仓库据点。\n独立训练规则，不冒充完整四行仓库历史关卡。");
-                        DrawEntry(406, "1937 国军步枪兵", ReviewMode.Rifleman,
-                            "已制作的军装、钢盔、面部与持枪细节；可切换走、跑和检查镜头。\n这是独立人物展示，尚未替换沙盘中的占位战斗角色。");
-                        DrawEntry(484, "仓库街景", ReviewMode.Street,
+                        DrawEntry(432, "1937 国军步枪兵", ReviewMode.Rifleman,
+                            "已制作的军装、钢盔、面部与持枪细节；可切换走、跑和检查镜头。\n这是独立人物展示；沙盘与防守复用该角色，尚非最终美术。");
+                        DrawEntry(500, "仓库街景", ReviewMode.Street,
                             "街道、商铺、仓库入口及室内；可步行或切换参考机位。\n环境展示，不含战斗任务。");
                     }
                     GUI.Label(new Rect(80, 566, 1110, 64),
@@ -191,8 +198,8 @@ namespace Shanhe.Prototype
 
         private void DrawEntry(float y, string title, ReviewMode mode, string description)
         {
-            if (GUI.Button(new Rect(80, y, 300, 64), title, button)) Open(mode);
-            GUI.Label(new Rect(410, y + 3, 780, 76), description, label);
+            if (GUI.Button(new Rect(80, y, 300, 58), title, button)) Open(mode);
+            GUI.Label(new Rect(410, y + 3, 780, 60), description, label);
         }
 
         public void OpenControls()

@@ -10,9 +10,9 @@ namespace Shanhe.Prototype
         private readonly RaycastHit[] barrelHits = new RaycastHit[16];
         private readonly Collider[] barrelOverlaps = new Collider[16];
         private bool requestedAim;
-        private Vector3 RifleMuzzlePoint => StreetCombat ? PrototypeArt.ServiceRifleMuzzle : PrototypeArt.PrototypeRifleMuzzle;
-        private Vector3 RearSightPoint => StreetCombat ? new Vector3(0, 0.04f, 0.069f) : PrototypeArt.PrototypeRifleRearSight;
-        private Vector3 FrontSightPoint => StreetCombat ? new Vector3(0, 0.04f, 0.64f) : PrototypeArt.PrototypeRifleFrontSight;
+        private Vector3 RifleMuzzlePoint => DetailedCharacters ? PrototypeArt.ServiceRifleMuzzle : PrototypeArt.PrototypeRifleMuzzle;
+        private Vector3 RearSightPoint => DetailedCharacters ? new Vector3(0, 0.04f, 0.069f) : PrototypeArt.PrototypeRifleRearSight;
+        private Vector3 FrontSightPoint => DetailedCharacters ? new Vector3(0, 0.04f, 0.64f) : PrototypeArt.PrototypeRifleFrontSight;
         private Quaternion SightRotation => Quaternion.Inverse(Quaternion.LookRotation(FrontSightPoint - RearSightPoint));
         private Vector3 SightPosition => Vector3.forward * 0.5f - SightRotation * RearSightPoint;
 
@@ -70,7 +70,7 @@ namespace Shanhe.Prototype
                     new Vector3(0, -lowered * 0.18f - blocked * 0.12f, -recoil * 0.1f - blocked * 0.42f);
                 rotation = (aiming ? SightRotation : Quaternion.identity) *
                     Quaternion.Euler(lowered * 45 - recoil * 8 - blocked * 69, 0, -lowered * 20);
-                if (StreetCombat && reload)
+                if (DetailedCharacters && reload)
                 {
                     position = Vector3.Lerp(
                         rifleRest + new Vector3(0, -blocked * 0.12f, -recoil * 0.1f - blocked * 0.42f),

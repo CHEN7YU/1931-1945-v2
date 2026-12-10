@@ -51,7 +51,13 @@ internal static class Program
             DefenseContestsAndRecoversCapture,
             DefenseLosesOnOverrunOrSquadLoss,
             DefenseTimesOutAndFreezesResult,
-            DefenseRejectsInvalidInputs
+            DefenseRejectsInvalidInputs,
+            SkirmishResolvesEliminationAndFreezes,
+            SkirmishWaitsForCasualtiesAndGrenades,
+            SkirmishTimesOutAndRejectsInvalidInputs,
+            GrenadesBelongToEachSoldierAndCannotBeUsedAfterDeath,
+            GrenadeDamageFallsOffAndRejectsInvalidDistances,
+            KillFeedIdentifiesFriendlyGrenadeCasualties
         };
         int failures = 0;
         foreach (Action test in cases)
@@ -843,6 +849,89 @@ internal static class Program
         try { new DefenseMission().ConfirmWaveSpawned(); }
         catch (InvalidOperationException) { rejected = true; }
         True(rejected);
+    }
+
+    private static void SkirmishResolvesEliminationAndFreezes()
+    {
+        foreach (var sample in new[]
+        {
+            (Friends: 2, Enemies: 0, Result: SkirmishResult.Victory),
+            (Friends: 0, Enemies: 2, Result: SkirmishResult.Defeat),
+            (Friends: 0, Enemies: 0, Result: SkirmishResult.Draw)
+        })
+        {
+            var round = new SkirmishRound();
+            round.Tick(2, 3, 3, false);
+            round.Tick(1, sample.Friends, sample.Enemies, false);
+            Equal(sample.Result, round.Result);
+            True(round.Finished);
+            round.Tick(10, 3, 3, false);
+            Equal(3d, round.Elapsed);
+        }
+    }
+
+    private static void SkirmishWaitsForCasualtiesAndGrenades()
+    {
+        var round = new SkirmishRound();
+        round.Tick(2, 1, 0, true);
+        Equal(SkirmishResult.InProgress, round.Result);
+        round.Tick(1, 0, 0, false);
+        Equal(SkirmishResult.Draw, round.Result);
+        Equal(3d, round.Elapsed);
+    }
+
+    private static void SkirmishTimesOutAndRejectsInvalidInputs()
+    {
+        var round = new SkirmishRound();
+        round.Tick(SkirmishRound.TimeLimit, 3, 2, true);
+        Equal(SkirmishResult.InProgress, round.Result);
+        round.Tick(0, 3, 2, false);
+        Equal(SkirmishResult.Draw, round.Result);
+        foreach (float time in new[] { -1f, float.NaN, float.PositiveInfinity })
+            Throws(() => new SkirmishRound().Tick(time, 3, 3, false));
+        Throws(() => new SkirmishRound().Tick(0, -1, 3, false));
+        Throws(() => new SkirmishRound().Tick(0, 3, 4, false));
+    }
+
+    private static void GrenadesBelongToEachSoldierAndCannotBeUsedAfterDeath()
+    {
+        var squad = CreateSquad();
+        SoldierState first = squad.Controlled;
+        True(first.TryUseGrenade());
+        True(first.TryUseGrenade());
+        True(!first.TryUseGrenade());
+        True(squad.SelectNext());
+        SoldierState second = squad.Controlled;
+        Equal(2, second.GrenadesRemaining);
+        second.TakeDamage(100);
+        True(second.IsDying);
+        True(!second.TryUseGrenade());
+        squad.Tick(SoldierState.LastStandDuration);
+        True(!second.TryUseGrenade());
+        Equal(2, second.GrenadesRemaining);
+        Equal(0, first.GrenadesRemaining);
+    }
+
+    private static void GrenadeDamageFallsOffAndRejectsInvalidDistances()
+    {
+        Equal(120, GrenadeRules.DamageAtDistance(0));
+        Equal(60, GrenadeRules.DamageAtDistance(2.5f));
+        Equal(0, GrenadeRules.DamageAtDistance(5));
+        Equal(0, GrenadeRules.DamageAtDistance(10));
+        foreach (float distance in new[] { -1f, float.NaN, float.PositiveInfinity })
+            Throws(() => GrenadeRules.DamageAtDistance(distance));
+    }
+
+    private static void KillFeedIdentifiesFriendlyGrenadeCasualties()
+    {
+        var feed = new KillFeed();
+        feed.Record("A", "B", true, 1, true, true);
+        True(feed.Entries[0].AttackerFriendly);
+        True(feed.Entries[0].VictimFriendly);
+        True(feed.Entries[0].Explosive);
+        feed.Record("A", "C", true, 2);
+        True(!feed.Entries[1].VictimFriendly);
+        True(!feed.Entries[1].Explosive);
     }
 
     private static void True(bool value) { if (!value) throw new Exception("Assertion failed."); }

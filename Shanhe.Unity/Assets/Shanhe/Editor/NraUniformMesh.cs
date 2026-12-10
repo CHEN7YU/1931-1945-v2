@@ -110,13 +110,14 @@ namespace Shanhe.Editor
                 Vector3 front = Vector3.Cross(across, along).normalized;
                 float radius = Mathf.Lerp(0.069f, 0.038f, t);
                 radius *= Mathf.Lerp(0.65f, 1, Mathf.SmoothStep(0, 1, t / 0.15f));
+                radius += 0.004f * Mathf.Exp(-Mathf.Pow((t - 0.42f) / 0.25f, 2));
                 float elbowFold = Mathf.Exp(-Mathf.Pow((t - 0.56f) / 0.22f, 2));
                 float blend = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.36f, 0.68f, t));
                 for (int col = 0; col <= Sides; col++)
                 {
                     float a = col * Mathf.PI * 2 / Sides;
                     float crease = Mathf.Sin(a * 7 + t * 38) * 0.0015f +
-                        Mathf.Sin(t * 48 + Mathf.Sin(a) * 1.8f) * 0.0035f * elbowFold *
+                        Mathf.Sin(t * 48 + Mathf.Sin(a) * 2.4f) * 0.005f * elbowFold *
                         (0.35f + 0.65f * Mathf.Pow(Mathf.Max(0, Mathf.Cos(a)), 2));
                     BoneWeight binding = Weight(side + " UpperArm", side + " Forearm", blend);
                     if (t < 0.2f) binding = Weight("Spine2", side + " UpperArm", Mathf.SmoothStep(0, 1, t / 0.2f));
@@ -321,6 +322,36 @@ namespace Shanhe.Editor
             }
         }
 
+        internal void NeckSkin()
+        {
+            const int rows = 16;
+            int first = vertices.Count;
+            for (int row = 0; row <= rows; row++)
+            {
+                float t = row / (float)rows;
+                float y = Mathf.Lerp(1.515f, 1.6f, t);
+                float blend = Mathf.SmoothStep(0, 1, t);
+                var binding = new BoneWeight {
+                    boneIndex0 = Index("Spine2"), weight0 = 0.75f * (1 - blend),
+                    boneIndex1 = Index("Neck"), weight1 = 0.25f * (1 - blend) + 0.1f * blend,
+                    boneIndex2 = Index("Head"), weight2 = 0.9f * blend
+                };
+                for (int col = 0; col <= Sides; col++)
+                {
+                    float u = col / (float)Sides;
+                    float angle = (u - 0.5f) * Mathf.PI * 2;
+                    Vector3 point = new Vector3(Mathf.Sin(angle) * Mathf.Lerp(0.058f, 0.064f, t), y,
+                        Mathf.Cos(angle) * Mathf.Lerp(0.05f, 0.051f, t) - 0.012f);
+                    Vertex(point, new Vector2(u, Mathf.Lerp(0.475f, 0.525f, t)), binding);
+                    if (row > 0 && col < Sides)
+                    {
+                        int p = first + (row - 1) * (Sides + 1) + col;
+                        Quad(p + 1, p, p + Sides + 2, p + Sides + 1);
+                    }
+                }
+            }
+        }
+
         internal void Collar()
         {
             int first = vertices.Count;
@@ -425,6 +456,99 @@ namespace Shanhe.Editor
 
         }
 
+        private static Vector3 ShoulderStrapFront(float t, float u)
+        {
+            float across = (u - 0.5f) * 0.038f;
+            float x = Mathf.Lerp(0.13f, -0.15f, t) + across * 0.75f;
+            float y = Mathf.Lerp(1.115f, 1.43f, t) + across * 0.66f;
+            float pocketX = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.073f, 0.05f, Mathf.Abs(x + 0.113f)));
+            float pocketY = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(1.22f, 1.24f, y)) *
+                Mathf.SmoothStep(0, 1, Mathf.InverseLerp(1.38f, 1.35f, y));
+            return new Vector3(x, y, Front(x, y) + 0.005f + pocketX * pocketY * 0.008f);
+        }
+
+        private static Vector3 ShoulderStrapPoint(float distance, float u)
+        {
+            if (distance <= 1) return ShoulderStrapFront(distance, u);
+            float across = (u - 0.5f) * 0.038f;
+            if (distance <= 2)
+            {
+                float t = distance - 1;
+                Vector3 front = ShoulderStrapFront(1, u);
+                float back = Back(front.x, front.y) - 0.005f;
+                float z = Mathf.Lerp(front.z, back, t);
+                float lower = front.y, upper = Heights[Heights.Length - 1];
+                for (int i = 0; i < 12; i++)
+                {
+                    float sampleY = (lower + upper) * 0.5f;
+                    Profile(sampleY, out float width, out _);
+                    if (Mathf.Abs(front.x) < width && z >= Back(front.x, sampleY) && z <= Front(front.x, sampleY))
+                        lower = sampleY;
+                    else upper = sampleY;
+                }
+                float lift = 0.003f * Mathf.Sin(t * Mathf.PI);
+                return new Vector3(front.x, lower + lift, z);
+            }
+            float along = 3 - distance;
+            float x = Mathf.Lerp(0.13f, -0.15f, along) + across * 0.75f;
+            float y = Mathf.Lerp(1.115f, 1.43f, along) + across * 0.66f;
+            return new Vector3(x, y, Back(x, y) - 0.005f);
+        }
+
+        internal void ShoulderStrap()
+        {
+            const int rowsPerSide = 32, columns = 8;
+            int first = vertices.Count;
+            for (int row = 0; row <= rowsPerSide * 3; row++)
+                for (int col = 0; col <= columns; col++)
+                {
+                    float distance = row / (float)rowsPerSide;
+                    float u = col / (float)columns;
+                    Vector3 point = ShoulderStrapPoint(distance, u);
+                    Vertex(point, new Vector2(u, distance), TorsoWeight(point.y));
+                    if (row > 0 && col < columns)
+                    {
+                        int p = first + (row - 1) * (columns + 1) + col;
+                        Quad(p + 1, p, p + columns + 2, p + columns + 1);
+                    }
+                }
+        }
+
+        internal void ShoulderStrapBuckle()
+        {
+            void Bar(float from, float to, float left, float right)
+            {
+                int first = vertices.Count;
+                foreach (float t in new[] { from, to })
+                    foreach (float u in new[] { left, right })
+                    {
+                        Vector3 point = ShoulderStrapFront(t, u) + Vector3.forward * 0.0015f;
+                        Vertex(point, new Vector2(u, t), TorsoWeight(point.y));
+                    }
+                Quad(first + 1, first, first + 3, first + 2);
+            }
+            Bar(0.7f, 0.77f, 0.02f, 0.1f);
+            Bar(0.7f, 0.77f, 0.9f, 0.98f);
+            Bar(0.7f, 0.707f, 0.02f, 0.98f);
+            Bar(0.763f, 0.77f, 0.02f, 0.98f);
+        }
+
+        internal void ShoulderStrapSeams()
+        {
+            foreach (float u in new[] { 0.08f, 0.92f })
+            {
+                var line = new List<Vector3>();
+                for (int row = 0; row <= 96; row++)
+                {
+                    float distance = row / 32f;
+                    Vector3 point = ShoulderStrapPoint(distance, u);
+                    Vector3 outward = distance <= 1 ? Vector3.forward : distance >= 2 ? Vector3.back : Vector3.up;
+                    line.Add(point + outward * 0.00035f);
+                }
+                Stitches(line, p => TorsoWeight(p.y));
+            }
+        }
+
         internal void Chinstrap()
         {
             for (int row = 0; row <= 32; row++)
@@ -444,7 +568,14 @@ namespace Shanhe.Editor
             float angle = side * (22 + cell * 15) * Mathf.Deg2Rad;
             Vector3 center = new Vector3(Mathf.Sin(angle) * 0.188f, 1.055f,
                 Mathf.Cos(angle) * 0.131f - 0.012f);
+            local.z += 0.006f;
             return center + Quaternion.Euler(0, angle * Mathf.Rad2Deg, 0) * local;
+        }
+
+        private void PouchVertex(int side, int cell, Vector3 local, Vector2 texcoord)
+        {
+            Vector3 point = PouchPoint(side, cell, local);
+            Vertex(point, texcoord, TorsoWeight(point.y));
         }
 
         internal void CartridgePouches()
@@ -463,7 +594,7 @@ namespace Shanhe.Editor
                             float x = Mathf.Sin(angle), z = Mathf.Cos(angle);
                             Vector3 local = new Vector3(Mathf.Sign(x) * Mathf.Pow(Mathf.Abs(x), 0.38f) * 0.0185f * scales[row],
                                 heights[row], 0.018f + Mathf.Sign(z) * Mathf.Pow(Mathf.Abs(z), 0.38f) * 0.018f * scales[row]);
-                            Vertex(PouchPoint(side, cell, local), new Vector2(col / (float)sides, row / 5f), TorsoWeight(1.07f));
+                            PouchVertex(side, cell, local, new Vector2(col / (float)sides, row / 5f));
                             if (row > 0 && col < sides)
                             {
                                 int p = first + (row - 1) * (sides + 1) + col;
@@ -473,8 +604,7 @@ namespace Shanhe.Editor
                     foreach (int row in new[] { 0, heights.Length - 1 })
                     {
                         int center = vertices.Count;
-                        Vertex(PouchPoint(side, cell, new Vector3(0, heights[row], 0.018f)),
-                            new Vector2(0.5f, row / 5f), TorsoWeight(1.07f));
+                        PouchVertex(side, cell, new Vector3(0, heights[row], 0.018f), new Vector2(0.5f, row / 5f));
                         for (int col = 0; col < sides; col++)
                         {
                             int p = first + row * (sides + 1) + col;
@@ -527,8 +657,7 @@ namespace Shanhe.Editor
                     {
                         float u = col / (float)columns, v = row / (float)rows;
                         Vector3 local = PouchPanelPoint(strap, u, v) - PouchPanelNormal(strap, u, v) * (layer * 0.0012f);
-                        Vertex(PouchPoint(side, cell, local), new Vector2(col / (float)columns, row / (float)rows),
-                            TorsoWeight(1.07f));
+                        PouchVertex(side, cell, local, new Vector2(col / (float)columns, row / (float)rows));
                         if (row > 0 && col < columns)
                         {
                             int p = first + layer * layerSize + (row - 1) * (columns + 1) + col;
@@ -566,7 +695,7 @@ namespace Shanhe.Editor
                                 Vector3 local = PouchPanelPoint(strap, u, v) + PouchPanelNormal(strap, u, v) * 0.0003f;
                                 line.Add(PouchPoint(side, cell, local));
                             }
-                            Stitches(line, p => TorsoWeight(1.07f));
+                            Stitches(line, p => TorsoWeight(p.y));
                         }
         }
 
@@ -583,7 +712,7 @@ namespace Shanhe.Editor
                             float a = col * Mathf.PI * 2 / sides, t = row / 4f * Mathf.PI * 0.5f;
                             Vector3 local = new Vector3(Mathf.Cos(a) * Mathf.Cos(t) * 0.0026f,
                                 -0.015f + Mathf.Sin(a) * Mathf.Cos(t) * 0.0026f, 0.043f + Mathf.Sin(t) * 0.0018f);
-                            Vertex(PouchPoint(side, cell, local), new Vector2(col / (float)sides, row / 4f), TorsoWeight(1.07f));
+                            PouchVertex(side, cell, local, new Vector2(col / (float)sides, row / 4f));
                             if (row > 0 && col < sides)
                             {
                                 int p = first + (row - 1) * (sides + 1) + col;
@@ -609,9 +738,12 @@ namespace Shanhe.Editor
             float diagonal = y - (x < 0 ? 1.155f + Mathf.Abs(x) * 0.85f : 1.135f + x * 1.03f);
             float tension = 0.003f * Mathf.Exp(-Mathf.Pow((diagonal - 0.012f) / 0.013f, 2)) -
                 0.0035f * Mathf.Exp(-Mathf.Pow(diagonal / 0.008f, 2));
+            float skirt = 1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.98f, 1.05f, y));
+            float drape = skirt * 0.004f * (Mathf.Sin(angle * 5 + Mathf.Sin(y * 13) * 0.5f) +
+                0.45f * Mathf.Sin(angle * 11 - y * 9));
             return Mathf.Sin(angle * 9 + y * 18) * 0.0012f +
                 Mathf.Sin(angle * 15 + y * 92) * beltGather * 0.0045f +
-                tension * Mathf.Pow(Mathf.Max(0, Mathf.Cos(angle)), 4);
+                tension * Mathf.Pow(Mathf.Max(0, Mathf.Cos(angle)), 4) + drape;
         }
 
         internal static float Front(float x, float y)
@@ -622,6 +754,16 @@ namespace Shanhe.Editor
                 angle = Mathf.Asin(Mathf.Clamp(x / (width + Fold(angle, y)), -1, 1));
             float fold = Fold(angle, y);
             return Mathf.Sqrt(Mathf.Max(0, 1 - x * x / ((width + fold) * (width + fold)))) * (depth + fold) - 0.012f;
+        }
+
+        private static float Back(float x, float y)
+        {
+            Profile(y, out float width, out float depth);
+            float angle = Mathf.PI - Mathf.Asin(Mathf.Clamp(x / width, -1, 1));
+            for (int i = 0; i < 3; i++)
+                angle = Mathf.PI - Mathf.Asin(Mathf.Clamp(x / (width + Fold(angle, y)), -1, 1));
+            float fold = Fold(angle, y);
+            return -Mathf.Sqrt(Mathf.Max(0, 1 - x * x / ((width + fold) * (width + fold)))) * (depth + fold) - 0.012f;
         }
 
         internal void Pockets()
