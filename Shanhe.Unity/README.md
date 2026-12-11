@@ -63,16 +63,34 @@ Zhongzheng-style placeholder, with a base mesh approximately 1.11 m long
 and a slightly larger world model, not an accurate
 Hanyang 88 model. In street combat, the first-person bolt cycle shifts the
 rifle inward, keeping the muzzle near its ready height and the operating hand
-visible before returning to the ready pose. Shots add a brief muzzle flash;
-the bolt cycle ejects a short-lived spent casing.
+visible before returning to the ready pose. First-person shots leave a faint
+puff after the flash, followed by the hand reaching for the bolt and the
+spent casing exiting later in the stroke. When aim is held, the rifle returns
+to the sight line as the bolt closes, without dropping to the low ready pose
+or pulling the background out to hip-fire zoom. The operating hand reaches
+in close to the handle with a turned palm and partly curved fingers, follows
+the closing bolt, then finishes a short hand-only settle after the sight line
+has recovered. During reload, a more diagonal view of the receiver separates
+the thumb and cartridge stack from the rest of the hand.
+The first-person report, continuous bolt slide, and bolt and clip cues are
+synthesized in-game; no reference audio is shipped. Reload cues use dry
+contact bursts and short friction sounds rather than pitched ringing.
 The street-combat viewmodel uses a tighter first-person-only camera,
-with a fuller fore-end and sleeves. Its overlay camera moves in during
-aiming and reframes the loading hand during reload. Satin receiver steel
-and brighter brass help separate the mechanism and clip from wood and
-sleeves. Both the first- and third-person rifles
-have a broader stock and receiver; only the third-person model is uniformly
-scaled to read larger beside the soldier. The first-person framing does not
-change the grip, sight line, world camera, obstruction check, or action timings.
+with a fuller fore-end and sleeves. Its bolt handle has a longer stem with a
+broad root that tapers toward the unchanged knob. The hand follows the knob as
+it moves. Its overlay camera moves in during
+aiming, separates the front sight blade from the rear notch and cuts back the
+visible stock. The first-person receiver uses a shorter, tapered tang and
+rounded rails; the transverse bolt detail has a rounded end and a shallow
+curve rather than a flat face. During reload the hand passes over the receiver
+before presenting the rimmed clip, then brings the palm closer over the stack
+to press with the thumb. It withdraws the empty clip promptly and reaches
+farther forward over the receiver before closing the bolt. Rounded satin steel
+shoulders carry the highlight along the receiver; brighter brass and a lightly
+burnished walnut finish help separate the mechanism and clip from wood and
+sleeves. Both rifles have a broader stock and receiver; only the third-person
+model is uniformly scaled to read larger beside the soldier. The first-person changes leave the
+sight line, obstruction checks, 0.65-second firing lock and reload durations intact.
 The optional Human1 model, textures and Unity import metadata stay local; see
 `Assets\Art\Characters\Human1Trial\README.txt` for setup. The default 3v3
 appearance does not require the Human1 files.

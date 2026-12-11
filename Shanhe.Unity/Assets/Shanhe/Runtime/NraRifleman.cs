@@ -28,6 +28,7 @@ namespace Shanhe.Prototype
         private readonly Transform[] triggerFinger = new Transform[3];
         private readonly Transform[] operatingThumb = new Transform[3];
         private readonly Transform[] rightFingerRoots = new Transform[5];
+        private readonly (Transform bone, Quaternion rotation)[] openRightFingers = new (Transform, Quaternion)[15];
         private Vector3 rightPalmAnchor;
         private Quaternion rightGripFrame, leftGripFrame;
         private Vector3 rightElbowHint, leftElbowHint;
@@ -40,6 +41,7 @@ namespace Shanhe.Prototype
         private Quaternion turnStartHeading, movingFootHeading, movingFootTargetHeading;
         private Vector3 movingFootStart, movingFootTarget;
         private float turnAngle, closingClipLength, closingStartPhase;
+        private float firstPersonAfterCycle = float.PositiveInfinity;
         private int turnFootStep = -1, movingFoot;
         private bool closingTurn;
         private Transform combatWeapon;
@@ -318,10 +320,11 @@ namespace Shanhe.Prototype
             RefreshFirstPersonPose();
         }
 
-        public void RefreshFirstPersonPose(WeaponState weaponState = null)
+        public void RefreshFirstPersonPose(WeaponState weaponState = null, float afterCycle = float.PositiveInfinity)
         {
             if (!firstPerson) throw new InvalidOperationException("Bind the actual first-person rifle before posing its hands.");
             if (weaponState != null) combatWeaponState = weaponState;
+            firstPersonAfterCycle = afterCycle;
             AimBlend = 1;
             IsAiming = true;
             PoseHands();
@@ -486,6 +489,14 @@ namespace Shanhe.Prototype
                     if (digit == 0 && joint == 0)
                         pose = Quaternion.AngleAxis(side == "R" ? 2 : 40, frame * Vector3.forward) * pose;
                     fingers.Add((bone, pose));
+                    if (side == "R")
+                    {
+                        float openFlex = digit == 0 ? 0 : digit < 3 ? 9 : 13 + joint * 4;
+                        Quaternion open = bone.localRotation * Quaternion.AngleAxis(openFlex, localAxis);
+                        if (digit == 0 && joint == 0)
+                            open = Quaternion.AngleAxis(-12, frame * Vector3.forward) * open;
+                        openRightFingers[digit * 3 + joint] = (bone, open);
+                    }
                     if (side == "R" && joint == 0)
                     {
                         rightFingerRoots[digit] = bone;
@@ -563,7 +574,8 @@ namespace Shanhe.Prototype
             }
             if (firstPerson)
             {
-                if (rifleAction != null && combatWeaponState != null) rifleAction.Refresh(combatWeaponState);
+                if (rifleAction != null && combatWeaponState != null)
+                    rifleAction.Refresh(combatWeaponState, firstPersonAfterCycle);
                 Transform view = Rifle.parent;
                 rightShoulder.position += view.TransformPoint(new Vector3(0.2f, -0.28f, 0.05f)) - rightUpper.position;
                 leftShoulder.position += view.TransformPoint(new Vector3(-0.2f, -0.26f, 0.17f)) - leftUpper.position;
@@ -605,10 +617,16 @@ namespace Shanhe.Prototype
             RightGrip = Rifle.TransformPoint(rightGripLocal);
             Quaternion operatingHandFrame = rifleAction != null ? rifleAction.OperatingRotation * carryHandFrame :
                 Rifle.rotation * handFrame;
+            if (firstPerson && rifleAction != null && rifleAction.ThumbPressWeight > 0)
+                operatingHandFrame = Quaternion.AngleAxis(68 * rifleAction.ThumbPressWeight,
+                    operatingHandFrame * rightGripFrame * Vector3.forward) * operatingHandFrame;
             if (operating > 0)
                 RightGrip = Vector3.Lerp(RightGrip,
                     rifleAction.OperatingPalm - operatingHandFrame * rightPalmAnchor, operating);
-            Vector3 elbow = firstPerson ? Rifle.parent.TransformPoint(new Vector3(0.3f, -0.45f, 0.12f)) :
+            float elbowLift = firstPerson && rifleAction != null
+                ? Mathf.Max(rifleAction.OpenHandWeight, rifleAction.ThumbPressWeight) : 0;
+            Vector3 elbow = firstPerson ? Rifle.parent.TransformPoint(
+                new Vector3(0.3f, -0.45f, 0.12f) + new Vector3(-0.018f, 0.047f, 0.012f) * elbowLift) :
                 rightUpper.position + transform.right * 0.35f +
                     transform.up * (combatWeapon != null && combatStance == Stance.Prone ? -0.18f : 0.07f) -
                     transform.forward * 0.1f;
@@ -692,6 +710,10 @@ namespace Shanhe.Prototype
                     Quaternion.FromToRotation(joint.TransformDirection(Vector3.left), direction) * joint.rotation;
                 joint.rotation = Quaternion.Slerp(joint.rotation, grippingRotation, gripWeight);
             }
+            if (firstPerson && rifleAction != null && rifleAction.OpenHandWeight > 0)
+                foreach (var finger in openRightFingers)
+                    finger.bone.localRotation = Quaternion.Slerp(finger.bone.localRotation, finger.rotation,
+                        rifleAction.OpenHandWeight);
             if (rifleAction != null && rifleAction.ThumbPressWeight > 0)
                 PoseLoadingThumb(rifleAction.LoadingThumbTarget, rifleAction.ThumbPressWeight);
         }

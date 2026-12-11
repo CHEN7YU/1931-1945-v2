@@ -244,7 +244,7 @@ namespace Shanhe.Prototype
             art.LightWorld(view, sun);
             if (StreetCombat) art.LightStreet(sun);
             feedback = gameObject.AddComponent<PrototypeFeedback>();
-            feedback.Initialize();
+            feedback.Initialize(StreetCombat);
             foreach (PrototypeDoor interactiveDoor in doors) feedback.BindDoor(interactiveDoor);
             viewRifle = DetailedCharacters ? art.CreateServiceRifle(view.transform, fullerViewmodel: StreetCombat) :
                 art.CreateRifle(view.transform, true);
@@ -685,6 +685,8 @@ namespace Shanhe.Prototype
             requireNeutralInput = true;
             isAiming = false;
             requestedAim = false;
+            cycleStartedAimed = false;
+            firstPersonCycleEndsAt = double.NegativeInfinity;
             MuzzleBlocked = false;
             xPressedAt = -1;
             if (view != null) view.fieldOfView = 72;
@@ -763,7 +765,7 @@ namespace Shanhe.Prototype
                 KevinSkirmishStudy study = shooter.GetComponent<KevinSkirmishStudy>();
                 if (study != null) action = study.Rifle.GetComponent<ServiceRifleAction>();
             }
-            if (action != null) action.PlayMuzzleFlash();
+            if (action != null) action.PlayMuzzleEffects();
             Vector3 end = origin + direction * RifleShotRange;
             if (RaycastShot(origin, direction, out RaycastHit hit))
             {
@@ -804,6 +806,9 @@ namespace Shanhe.Prototype
             xPressedAt = -1;
             requestedAim = false;
             isAiming = false;
+            cycleStartedAimed = false;
+            if (pause && controlled != null && !controlled.State.Weapon.IsCycling)
+                firstPersonCycleEndsAt = double.NegativeInfinity;
             if (view != null) view.fieldOfView = 72;
             foreach (SoldierActor actor in actors) actor.StopMoving();
             if (feedback != null) feedback.SetPaused(pause);

@@ -289,9 +289,34 @@ public sealed class ReviewLauncherTests
                 "The near end of the wooden stock should be out of the aimed composition.");
             Assert.That(Camera.main.WorldToViewportPoint(stockHeel).z, Is.GreaterThan(0),
                 "The viewmodel push-in must not move the actual aiming camera.");
-            Transform boltKnob = arms.Rifle.Find("Moving service rifle bolt/Batched Service rifle bolt knob");
+            const string knobPath = "Moving service rifle bolt/Batched Service rifle bolt knob";
+            Transform boltKnob = arms.Rifle.Find(knobPath);
             Assert.That(boltKnob, Is.Not.Null);
             Bounds knobBounds = boltKnob.GetComponent<MeshFilter>().sharedMesh.bounds;
+            Bounds worldKnobBounds = friendlyRifle.Find(knobPath).GetComponent<MeshFilter>().sharedMesh.bounds;
+            Assert.That(knobBounds.size, Is.EqualTo(worldKnobBounds.size));
+            Assert.That(knobBounds.center.x - worldKnobBounds.center.x, Is.InRange(0.024f, 0.03f),
+                "Only the first-person stem should carry its same-sized knob farther off the receiver.");
+            Transform boltSteel = boltKnob.parent.Find("Batched Service rifle bolt steel");
+            Mesh boltMesh = boltSteel.GetComponent<MeshFilter>().sharedMesh;
+            Assert.That(boltMesh.bounds.max.x, Is.GreaterThan(knobBounds.min.x + 0.01f),
+                "The modeled stem must reach inside the knob rather than leave it floating.");
+            Vector3[] boltVertices = boltMesh.vertices;
+            float StemThickness(float x)
+            {
+                float bottom = float.PositiveInfinity, top = float.NegativeInfinity;
+                foreach (Vector3 vertex in boltVertices)
+                {
+                    if (Mathf.Abs(vertex.x - x) > 0.002f) continue;
+                    bottom = Mathf.Min(bottom, vertex.y);
+                    top = Mathf.Max(top, vertex.y);
+                }
+                return (top - bottom) / knobBounds.size.y;
+            }
+            Assert.That(StemThickness(0.021f), Is.InRange(0.58f, 0.68f),
+                "The stem should widen visibly at its junction with the receiver.");
+            Assert.That(StemThickness(0.052f), Is.InRange(0.38f, 0.46f),
+                "The stem should taper toward the ball without looking like a thin, uniform rod.");
             Vector3 knobScreen = viewmodelCamera.WorldToViewportPoint(boltKnob.TransformPoint(knobBounds.center));
             Assert.That(knobScreen.x, Is.InRange(0.5f, 0.9f));
             Assert.That(knobScreen.y, Is.InRange(0.1f, 0.9f));
@@ -307,8 +332,13 @@ public sealed class ReviewLauncherTests
             Assert.That(knobBounds.size.x, Is.EqualTo(0.04f).Within(0.001f));
             float peak = 0, hand = 0, sideways = 0, lift = 0, muzzleRise = 0;
             bool sawEjectedCase = false;
+            bool sawSmokeAfterFlash = false;
             Vector3 casingStart = default;
-            float casingTravel = 0;
+            float casingTravel = 0, ejectionTime = 0;
+            ParticleSystem smoke = arms.Rifle.GetComponentInChildren<ParticleSystem>();
+            Assert.That(smoke, Is.Not.Null);
+            Assert.That(opposingRifle.GetComponentInChildren<ParticleSystem>(), Is.Null,
+                "The muzzle haze should only be rendered on the first-person overlay.");
             Assert.That(action.MuzzleFlashActive, Is.True, "A shot should show a brief flash at the visible muzzle.");
             for (int frame = 0; frame < 60; frame++)
             {
@@ -316,6 +346,7 @@ public sealed class ReviewLauncherTests
                 feedback.Observe(player, 1f / 60);
                 world.AimRifle(false);
                 yield return null;
+                sawSmokeAfterFlash |= !action.MuzzleFlashActive && smoke.particleCount > 0;
                 peak = Mathf.Max(peak, action.BoltRetraction);
                 hand = Mathf.Max(hand, action.HandWeight);
                 if (action.LatestEjectedCase != null)
@@ -324,6 +355,7 @@ public sealed class ReviewLauncherTests
                     {
                         casingStart = action.LatestEjectedCase.position;
                         sawEjectedCase = true;
+                        ejectionTime = (frame + 1) / 60f;
                     }
                     casingTravel = Mathf.Max(casingTravel,
                         Vector3.Distance(casingStart, action.LatestEjectedCase.position));
@@ -337,7 +369,8 @@ public sealed class ReviewLauncherTests
                 {
                     Vector3 grip = viewmodelCamera.WorldToViewportPoint(action.OperatingPalm);
                     Assert.That(grip.x, Is.InRange(0.03f, 0.97f));
-                    Assert.That(grip.y, Is.InRange(0.05f, 0.95f), "The bolt hand should stay in view during operation.");
+                    Assert.That(grip.y, Is.InRange(0.05f, 0.95f),
+                        $"The bolt hand should stay in view during operation (frame {frame + 1}).");
                     Assert.That(grip.z, Is.GreaterThan(0));
                 }
                 if (frame % 3 == 0) PrototypeSmokeTests.SaveRifleView("player-cycle-" + frame);
@@ -348,24 +381,126 @@ public sealed class ReviewLauncherTests
             Assert.That(lift, Is.LessThan(0.07f), "Cycling should not lift the entire rifle into the center of the view.");
             Assert.That(muzzleRise, Is.LessThan(0.04f), "Once recoil settles, cycling should keep the muzzle near its ready screen height.");
             Assert.That(sawEjectedCase, Is.True, "The bolt should eject a spent casing during its rearward travel.");
+            Assert.That(ejectionTime, Is.InRange(0.40f, 0.48f), "The recoil and operating hand should read before ejection.");
             Assert.That(casingTravel, Is.GreaterThan(0.03f), "The casing should visibly travel away from the receiver.");
+            Assert.That(sawSmokeAfterFlash, Is.True, "A small puff should linger after the bright flash.");
+            Assert.That(smoke.particleCount, Is.Zero, "A single shot should not leave a persistent cloud.");
             Assert.That(player.State.Weapon.IsCycling, Is.False);
             Assert.That(action.BoltRetraction, Is.LessThan(0.001f));
 
             world.AimRifle(true);
+            Transform middleRoot = arms.Animator.GetBoneTransform(HumanBodyBones.RightMiddleProximal);
+            Vector3 settledPalm = arms.Rifle.InverseTransformPoint(middleRoot.position);
+            var cues = new List<(float time, AudioClip clip, float gain)>();
+            float cueTime = 0;
+            void RecordCue(AudioClip clip, float gain) => cues.Add((cueTime, clip, gain));
+            feedback.FirstPersonRifleCue += RecordCue;
             Assert.That(world.TryFireControlled(), Is.EqualTo(WeaponResult.Accepted));
-            const float midCycle = WeaponState.CycleDuration / 2;
-            world.StepSimulation(midCycle);
-            feedback.Observe(player, midCycle);
-            world.AimRifle(true);
-            Assert.That(world.IsAiming, Is.False, "Holding aim should not hold the rifle at sight height during the cycle.");
-            Assert.That(viewmodelCamera.WorldToViewportPoint(world.PlayerMuzzle).y - readyMuzzleHeight,
-                Is.LessThan(0.04f));
-            world.StepSimulation(WeaponState.CycleDuration);
-            world.AimRifle(true);
-            Assert.That(world.IsAiming, Is.True, "Held aim should resume when the cycle ends.");
+            Camera worldCamera = Camera.main;
+            float previousFov = worldCamera.fieldOfView;
+            Transform middleJoint = arms.Animator.GetBoneTransform(HumanBodyBones.RightMiddleIntermediate);
+            Transform middleTip = arms.Animator.GetBoneTransform(HumanBodyBones.RightMiddleDistal);
+            Vector3 previousPalm = settledPalm;
+            float approachBend = 0, closedBend = 0, releaseBend = 0;
+            for (int frame = 0; frame < 60; frame++)
+            {
+                cueTime = (frame + 1) / 60f;
+                world.StepSimulation(1f / 60);
+                feedback.Observe(player, 1f / 60);
+                world.AimRifle(true);
+                yield return null;
+                float currentFov = worldCamera.fieldOfView;
+                Assert.That(Mathf.Abs(currentFov - previousFov), Is.LessThan(1.5f),
+                    $"The held-aim view should not snap at frame {frame + 1}.");
+                Assert.That(currentFov, Is.InRange(47.99f, 52.01f), "The background must stay near aimed zoom.");
+                previousFov = currentFov;
+                Vector3 muzzle = viewmodelCamera.WorldToViewportPoint(world.PlayerMuzzle);
+                Assert.That(muzzle.x, Is.InRange(0.44f, 0.56f));
+                Assert.That(muzzle.y, Is.InRange(0.40f, 0.60f),
+                    $"The rifle must stay near the sight line instead of dropping into its hip pose (frame {frame + 1}).");
+                if (frame == 9 || frame == 20 || frame == 35)
+                {
+                    float bend = Vector3.Angle(middleJoint.position - middleRoot.position,
+                        middleTip.position - middleJoint.position);
+                    Vector3 palm = viewmodelCamera.WorldToViewportPoint(middleRoot.position);
+                    Assert.That(palm.x, Is.InRange(0.50f, 0.97f));
+                    Assert.That(palm.y, Is.InRange(0.15f, 0.90f));
+                    if (frame == 9)
+                    {
+                        approachBend = bend;
+                        Transform index = arms.Animator.GetBoneTransform(HumanBodyBones.RightIndexProximal);
+                        Transform little = arms.Animator.GetBoneTransform(HumanBodyBones.RightLittleProximal);
+                        Vector3 wrist = arms.RightHand.position;
+                        Vector3 palmNormal = Vector3.Cross(index.position - wrist, little.position - wrist).normalized;
+                        Vector3 towardsCamera = (viewmodelCamera.transform.position - wrist).normalized;
+                        Assert.That(Mathf.Abs(Vector3.Dot(palmNormal, towardsCamera)), Is.LessThan(0.9f),
+                            "The approaching hand should turn into the bolt rather than present its full palm to the camera.");
+                        Vector3 localKnuckle = boltKnob.InverseTransformPoint(middleRoot.position);
+                        Assert.That(localKnuckle.x - knobBounds.center.x, Is.InRange(-0.035f, 0.015f),
+                            "The approaching palm must already be close to the knob, rather than flare off to the right.");
+                    }
+                    if (frame == 20) closedBend = bend;
+                    if (frame == 35) releaseBend = bend;
+                }
+                if (frame == 20)
+                {
+                    Assert.That(world.IsAiming, Is.False);
+                    Vector3 grip = viewmodelCamera.WorldToViewportPoint(action.OperatingPalm);
+                    Assert.That(grip.x, Is.InRange(0.54f, 0.94f));
+                    Assert.That(grip.y, Is.GreaterThan(0.16f), "The operating hand should read above the bottom edge.");
+                }
+                if (frame == 32)
+                {
+                    Vector3 grip = boltKnob.InverseTransformPoint(middleRoot.position);
+                    Assert.That(Mathf.Abs(grip.x - knobBounds.center.x), Is.LessThan(0.014f),
+                        "The actual hand must follow the extended knob, not reach for its old position.");
+                    Assert.That(Vector3.Distance(grip, knobBounds.center), Is.InRange(0.017f, 0.038f));
+                }
+                if (frame == 40)
+                {
+                    Assert.That(player.State.Weapon.IsCycling, Is.False, "Optical settle must not extend the firing lock.");
+                    Assert.That(world.IsAiming, Is.True, "The weapon should already be aligned when its cycle closes.");
+                    Assert.That(currentFov, Is.EqualTo(48).Within(0.05f));
+                    Assert.That(Vector2.Distance(viewmodelCamera.WorldToViewportPoint(world.PlayerFrontSight),
+                        new Vector2(0.5f, 0.5f)), Is.LessThan(0.002f));
+                    Assert.That(Vector3.Distance(arms.Rifle.InverseTransformPoint(middleRoot.position), settledPalm),
+                        Is.InRange(0.022f, 0.05f), "The sight should settle before the final visible hand follow-through.");
+                }
+                Vector3 currentPalm = arms.Rifle.InverseTransformPoint(middleRoot.position);
+                if (frame >= 37 && frame <= 50)
+                {
+                    Assert.That(Vector3.Distance(currentPalm, previousPalm), Is.LessThan(0.045f),
+                        $"Settling the hand must not snap across the cycle boundary (frame {frame + 1}).");
+                    Assert.That(currentPalm.z, Is.LessThanOrEqualTo(previousPalm.z + 0.002f),
+                        $"The hand must not reach forward again on its way back to the grip (frame {frame + 1}).");
+                }
+                previousPalm = currentPalm;
+                if (frame % 2 == 0) PrototypeSmokeTests.SaveRifleView("player-aimed-cycle-" + frame.ToString("D2"));
+            }
+            Assert.That(worldCamera.fieldOfView, Is.EqualTo(48).Within(0.05f));
+            Assert.That(closedBend - approachBend, Is.GreaterThan(25),
+                "The moving skinned fingers should visibly close around the bolt after the open approach.");
+            Assert.That(releaseBend - approachBend, Is.GreaterThan(20),
+                "The releasing fingers should stay more relaxed than the fully open hand on approach.");
+            Assert.That(Vector3.Distance(arms.Rifle.InverseTransformPoint(middleRoot.position), settledPalm), Is.LessThan(0.003f));
             Vector3 restoredSight = viewmodelCamera.WorldToViewportPoint(world.PlayerFrontSight);
             Assert.That(Vector2.Distance(restoredSight, new Vector2(0.5f, 0.5f)), Is.LessThan(0.002f));
+            feedback.FirstPersonRifleCue -= RecordCue;
+            Assert.That(cues.ConvertAll(cue => cue.clip.name),
+                Is.EqualTo(new[] { "Rifle report", "Bolt lift", "Bolt slide", "Bolt back", "Bolt lock" }));
+            Assert.That(cues[2].time + cues[2].clip.length, Is.GreaterThan(cues[3].time),
+                "The moving bolt's slide should continue into the casing beat.");
+            Assert.That(cues[3].time, Is.EqualTo(ejectionTime).Within(1f / 60));
+            SaveRifleAudio("player-aimed-cycle.wav", cues, 1);
+
+            Assert.That(world.TryFireControlled(), Is.EqualTo(WeaponResult.Accepted));
+            world.StepSimulation(WeaponState.CycleDuration);
+            world.AimRifle(true);
+            Assert.That(action.HandWeight, Is.GreaterThan(0.1f), "The hand should still be settling at the firing boundary.");
+            Assert.That(world.TryFireControlled(), Is.EqualTo(WeaponResult.Accepted),
+                "The visual hand return must not delay the next shot.");
+            world.AimRifle(true);
+            Assert.That(action.HandWeight, Is.Zero, "A new shot should clear the previous cycle's cosmetic settle.");
         }
         finally
         {
@@ -2168,6 +2303,16 @@ public sealed class ReviewLauncherTests
                 "Initially inactive loading accessories must not leak the hidden third-person body into first-person play.");
         Assert.That(action.LoadingClipVisible, Is.True);
         Assert.That(action.BoltRetraction, Is.GreaterThan(0.09f));
+        Camera reloadView = Camera.main.transform.Find("First person viewmodel camera").GetComponent<Camera>();
+        Vector3 thumbContact = reloadView.WorldToViewportPoint(action.LoadingThumbTarget);
+        Assert.That(thumbContact.x, Is.InRange(0.40f, 0.74f));
+        Assert.That(thumbContact.y, Is.InRange(0.20f, 0.65f));
+        Vector3 muzzleScreen = reloadView.WorldToViewportPoint(world.PlayerMuzzle);
+        Assert.That((thumbContact.x - muzzleScreen.x) * reloadView.aspect, Is.GreaterThan(0.29f),
+            "The diagonal reload pose should open the composition horizontally between the muzzle and thumb.");
+        Vector3 towardCamera = (reloadView.transform.position - action.LoadingThumbTarget).normalized;
+        Assert.That(Vector3.Dot(towardCamera, arms.Rifle.up), Is.GreaterThan(0.34f),
+            "The overlay camera should see down into the receiver during the press, not only its side.");
         Assert.That(Vector3.Distance(arms.RightHand.position, arms.RightGrip), Is.LessThan(0.035f));
         Assert.That(Vector3.Distance(arms.Animator.GetBoneTransform(HumanBodyBones.RightMiddleProximal).position,
             action.OperatingPalm), Is.LessThan(0.02f), "The actual loading fingers must contact the clip, not only a proxy wrist.");
@@ -2194,10 +2339,37 @@ public sealed class ReviewLauncherTests
         }
         Assert.That(player.State.Weapon.IsReloading, Is.True, "An empty rifle already queues its existing automatic reload.");
         duration = player.State.Weapon.ReloadDuration;
-        player.State.Weapon.Tick(duration * 0.46f);
+        Transform clip = arms.Rifle.Find("Visible rifle loading clip");
+        Transform loadingKnuckle = arms.Animator.GetBoneTransform(HumanBodyBones.RightMiddleProximal);
+        Vector3 lastKnuckle = default;
+        for (int step = 1; step <= 38; step++)
+        {
+            player.State.Weapon.Tick(duration * 0.01f);
+            world.AimRifle(false);
+            Vector3 knuckle = arms.Rifle.InverseTransformPoint(loadingKnuckle.position);
+            if (step > 1)
+                Assert.That(Vector3.Distance(knuckle, lastKnuckle), Is.LessThan(0.08f),
+                    $"The hand must not jump between the bolt, receiver and clip (reload {step}%).");
+            if (step == 22)
+            {
+                Assert.That(action.LoadingClipVisible, Is.False);
+                PrototypeSmokeTests.SaveRifleView("reused-first-person-before-clip");
+                Assert.That(knuckle.y, Is.GreaterThan(0.08f),
+                    $"The hand must clear the receiver before the clip comes into view (knuckle {knuckle:F3}).");
+                Assert.That(knuckle.z, Is.GreaterThan(-0.08f),
+                    "Before revealing the clip, the actual hand should sweep above and forward of the bolt.");
+            }
+            lastKnuckle = knuckle;
+        }
+        Assert.That(action.LoadingClipVisible, Is.True);
+        Assert.That(Quaternion.Angle(Quaternion.identity, clip.localRotation), Is.GreaterThan(16),
+            "The cartridge stack should be presented separately from the receiver.");
+        Vector3 presentedClip = clip.localPosition;
+        player.State.Weapon.Tick(duration * 0.11f);
         world.AimRifle(false);
         RecordWrists("full clip");
-        Transform clip = arms.Rifle.Find("Visible rifle loading clip");
+        Assert.That(Quaternion.Angle(Quaternion.identity, clip.localRotation), Is.LessThan(1));
+        Assert.That(Vector3.Distance(presentedClip, clip.localPosition), Is.GreaterThan(0.055f));
         int rounds = 0;
         float previousHeight = float.NegativeInfinity;
         foreach (Transform round in clip)
@@ -2227,13 +2399,29 @@ public sealed class ReviewLauncherTests
         Assert.That(player.State.Weapon.Rounds, Is.Zero, "A visible clip cannot award ammunition before reload completes.");
         yield return null;
         PrototypeSmokeTests.SaveRifleView("reused-first-person-full-clip");
-        player.State.Weapon.Tick(duration * 0.18f);
+        Transform topCartridge = clip.Find("Rifle cartridge 5");
+        float fullClipHeight = topCartridge.localPosition.y;
+        player.State.Weapon.Tick(duration * 0.045f);
+        world.AimRifle(false);
+        Assert.That(topCartridge.localPosition.y, Is.EqualTo(fullClipHeight).Within(0.001f),
+            "The seated cartridges should stay visible for a beat before the thumb pushes them down.");
+        player.State.Weapon.Tick(duration * 0.115f);
         world.AimRifle(false);
         RecordWrists("thumb press");
+        Assert.That(topCartridge.localPosition.y, Is.LessThan(fullClipHeight - 0.04f));
         Assert.That(player.State.Weapon.Rounds, Is.Zero);
         Assert.That(Vector3.Distance(arms.RightHand.position, arms.RightGrip), Is.LessThan(0.035f));
         yield return null;
         PrototypeSmokeTests.SaveRifleView("reused-first-person-full-press");
+        Vector3 pressKnuckle = arms.Rifle.InverseTransformPoint(loadingKnuckle.position);
+        Assert.That(pressKnuckle.x, Is.LessThan(0.022f),
+            "The pressing hand should move over the cartridge stack rather than stay out to its side.");
+        Vector3 indexRoot = arms.Animator.GetBoneTransform(HumanBodyBones.RightIndexProximal).position;
+        Vector3 littleRoot = arms.Animator.GetBoneTransform(HumanBodyBones.RightLittleProximal).position;
+        Vector3 pressNormal = Vector3.Cross(indexRoot - arms.RightHand.position,
+            littleRoot - arms.RightHand.position).normalized;
+        Assert.That(Mathf.Abs(Vector3.Dot(pressNormal, arms.Rifle.up)), Is.GreaterThan(0.55f),
+            "The palm should turn toward the receiver while the skinned thumb presses the round.");
         SkinnedMeshRenderer handSkin = null;
         foreach (SkinnedMeshRenderer skin in arms.GetComponentsInChildren<SkinnedMeshRenderer>())
             if (skin.name == "Articulated hands") handSkin = skin;
@@ -2262,6 +2450,7 @@ public sealed class ReviewLauncherTests
                 "The actual skinned thumb must press the cartridge, not leave a floating circle above it.");
         }
         finally { UnityEngine.Object.Destroy(posedHand); }
+        Transform reloadBolt = arms.Rifle.Find("Moving service rifle bolt");
         for (int step = 1; step <= 20; step++)
         {
             player.State.Weapon.Tick(player.State.Weapon.ReloadDuration * 0.01f);
@@ -2270,14 +2459,23 @@ public sealed class ReviewLauncherTests
             Assert.That(Vector3.Distance(arms.RightHand.position, arms.RightGrip), Is.LessThan(0.02f));
             Assert.That(Vector3.Distance(arms.LeftHand.position, arms.LeftGrip), Is.LessThan(0.035f));
             Assert.That(player.State.Weapon.Rounds, Is.Zero);
-            if (step == 13)
+            if (step == 9)
             {
                 Assert.That(action.LoadingClipVisible, Is.True);
                 Assert.That(clip.localPosition.x, Is.GreaterThan(0.08f),
-                    "The emptied clip must actually leave the receiver before the bolt closes.");
+                    "The emptied clip must leave promptly after the thumb press.");
+                Assert.That(topCartridge.gameObject.activeSelf, Is.False);
                 Assert.That(action.BoltRetraction, Is.GreaterThan(0.095f));
                 yield return null;
                 PrototypeSmokeTests.SaveRifleView("reused-first-person-clip-withdraw");
+            }
+            if (step == 17)
+            {
+                Assert.That(action.LoadingClipVisible, Is.False);
+                Vector3 travel = arms.Rifle.InverseTransformPoint(loadingKnuckle.position) - reloadBolt.localPosition;
+                Assert.That(travel.y, Is.GreaterThan(0.10f));
+                Assert.That(travel.z, Is.GreaterThan(0.083f),
+                    "The visible hand should pass over the receiver after it lets go of the clip.");
             }
         }
         Assert.That(action.LoadingClipVisible, Is.False);
@@ -2320,26 +2518,66 @@ public sealed class ReviewLauncherTests
         world.AimRifle(false);
         Assert.That(action.LoadingClipVisible, Is.False);
         Assert.That(player.State.Weapon.Rounds, Is.EqualTo(WeaponState.Capacity));
-        if (Environment.GetEnvironmentVariable("SHANHE_CAPTURE_HAND_SEQUENCE") == "1")
-        {
+        bool captureReload = Environment.GetEnvironmentVariable("SHANHE_CAPTURE_HAND_SEQUENCE") == "1";
+        if (captureReload)
             Assert.That(Environment.GetEnvironmentVariable("SHANHE_RIFLE_REVIEW_PATH"), Is.Not.Null.And.Not.Empty);
-            for (int shot = 0; shot < WeaponState.Capacity; shot++)
+        for (int shot = 0; shot < WeaponState.Capacity; shot++)
+        {
+            Assert.That(player.State.Weapon.Fire(), Is.EqualTo(WeaponResult.Accepted));
+            player.State.Weapon.Tick(WeaponState.CycleDuration);
+        }
+        float loadingDuration = player.State.Weapon.ReloadDuration;
+        // The coarser non-capture step crosses both the lock cue and reload completion.
+        int frameCount = captureReload ? Mathf.CeilToInt(loadingDuration * 30) : 10;
+        var cues = new List<(float time, AudioClip clip, float gain)>();
+        float cueTime = 0;
+        void RecordCue(AudioClip sound, float gain) => cues.Add((cueTime, sound, gain));
+        world.Feedback.ResetControl();
+        world.Feedback.FirstPersonRifleCue += RecordCue;
+        for (int frame = 0; frame <= frameCount; frame++)
+        {
+            cueTime = frame * loadingDuration / frameCount;
+            if (frame == frameCount) player.State.Weapon.Tick(player.State.Weapon.ReloadRemaining);
+            world.Feedback.Observe(player, 0);
+            if (captureReload)
             {
-                Assert.That(player.State.Weapon.Fire(), Is.EqualTo(WeaponResult.Accepted));
-                player.State.Weapon.Tick(WeaponState.CycleDuration);
-            }
-            float loadingDuration = player.State.Weapon.ReloadDuration;
-            int frameCount = Mathf.CeilToInt(loadingDuration * 30);
-            for (int frame = 0; frame <= frameCount; frame++)
-            {
-                if (frame == frameCount) player.State.Weapon.Tick(player.State.Weapon.ReloadRemaining);
                 world.AimRifle(false);
                 RecordWrists("recorded reload " + frame);
                 yield return null;
                 PrototypeSmokeTests.SaveRifleView("hand-full-reload-" + frame.ToString("D4"));
-                if (frame < frameCount) player.State.Weapon.Tick(loadingDuration / frameCount);
             }
-            Assert.That(player.State.Weapon.Rounds, Is.EqualTo(WeaponState.Capacity));
+            if (frame < frameCount) player.State.Weapon.Tick(loadingDuration / frameCount);
+        }
+        world.Feedback.FirstPersonRifleCue -= RecordCue;
+        Assert.That(cues.ConvertAll(cue => cue.clip.name),
+            Is.EqualTo(new[] { "Bolt back", "Clip seat", "Clip press", "Clip out", "Bolt lock" }));
+        foreach (var cue in cues)
+        {
+            var samples = new float[cue.clip.samples];
+            Assert.That(cue.clip.GetData(samples, 0), Is.True);
+            double energy = 0;
+            float peak = 0;
+            foreach (float sample in samples)
+            {
+                energy += sample * sample;
+                peak = Mathf.Max(peak, Mathf.Abs(sample));
+            }
+            Assert.That(peak * cue.gain, Is.InRange(0.025f, 0.18f), $"{cue.clip.name} should be audible without spiking.");
+            double strongestRepeat = 0;
+            for (int lag = Mathf.CeilToInt(cue.clip.frequency * 0.00055f);
+                lag < cue.clip.frequency * 0.0034f; lag++)
+            {
+                double correlation = 0;
+                for (int i = lag; i < samples.Length; i++) correlation += samples[i] * samples[i - lag];
+                strongestRepeat = Math.Max(strongestRepeat, correlation / energy);
+            }
+            Assert.That(strongestRepeat, Is.LessThan(0.23),
+                $"{cue.clip.name} should read as dry contact or friction, not a repeating pitched ring.");
+        }
+        Assert.That(player.State.Weapon.Rounds, Is.EqualTo(WeaponState.Capacity));
+        if (captureReload)
+        {
+            SaveRifleAudio("hand-full-reload.wav", cues, loadingDuration + 1f / 30);
             Debug.Log($"HAND MOTION: {frameCount + 1} actual GPU frames over {loadingDuration:F4} simulation seconds.");
         }
         Debug.Log($"FIRST PERSON WRISTS: right {greatestRightWrist:F2}deg at {rightWristContext}; " +
@@ -2347,6 +2585,41 @@ public sealed class ReviewLauncherTests
         Assert.That(greatestRightWrist, Is.LessThan(55),
             "First-person wrist flexion must be natural throughout ready, bolt, pickup, pressing and extraction.");
         Assert.That(greatestLeftWrist, Is.LessThan(55), "The support wrist must not fold back through the forearm.");
+    }
+
+    private static void SaveRifleAudio(string name, List<(float time, AudioClip clip, float gain)> cues, float duration)
+    {
+        string directory = Environment.GetEnvironmentVariable("SHANHE_RIFLE_REVIEW_PATH");
+        if (string.IsNullOrEmpty(directory)) return;
+        int rate = cues[0].clip.frequency;
+        var mix = new float[Mathf.CeilToInt(rate * duration)];
+        foreach (var cue in cues)
+        {
+            Assert.That(cue.clip.channels, Is.EqualTo(1));
+            Assert.That(cue.clip.frequency, Is.EqualTo(rate));
+            var samples = new float[cue.clip.samples];
+            Assert.That(cue.clip.GetData(samples, 0), Is.True);
+            int start = Mathf.RoundToInt(rate * cue.time);
+            for (int i = 0; i < samples.Length && start + i < mix.Length; i++)
+                mix[start + i] += samples[i] * cue.gain;
+        }
+        Directory.CreateDirectory(directory);
+        using var stream = new BinaryWriter(File.Create(Path.Combine(directory, name)));
+        void WriteTag(string tag) => stream.Write(System.Text.Encoding.ASCII.GetBytes(tag));
+        WriteTag("RIFF");
+        stream.Write(36 + mix.Length * 2);
+        WriteTag("WAVEfmt ");
+        stream.Write(16);
+        stream.Write((short)1);
+        stream.Write((short)1);
+        stream.Write(rate);
+        stream.Write(rate * 2);
+        stream.Write((short)2);
+        stream.Write((short)16);
+        WriteTag("data");
+        stream.Write(mix.Length * 2);
+        foreach (float sample in mix)
+            stream.Write((short)Mathf.RoundToInt(Mathf.Clamp(sample, -1, 1) * short.MaxValue));
     }
 
     [UnityTest]
