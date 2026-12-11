@@ -109,6 +109,7 @@ namespace Shanhe.Prototype
             foreach (Renderer renderer in transfer.rifle.GetComponentsInChildren<Renderer>(true))
                 renderer.enabled = false;
             replacement = art.CreateServiceRifle(usingNativeRig ? animator.transform : transfer.rifle);
+            replacement.localScale = Vector3.one * PrototypeArt.WorldServiceRifleScale;
             replacement.localPosition = new Vector3(0, 0, 0.08f);
             replacementAction = replacement.GetComponent<ServiceRifleAction>();
             animator.applyRootMotion = false;

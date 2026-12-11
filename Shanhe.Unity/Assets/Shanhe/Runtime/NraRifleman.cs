@@ -143,6 +143,7 @@ namespace Shanhe.Prototype
             FitFingers(RightHand, "R", rightGripFrame);
             FitFingers(LeftHand, "L", leftGripFrame);
             Rifle = art.CreateServiceRifle(transform);
+            Rifle.localScale = Vector3.one * PrototypeArt.WorldServiceRifleScale;
             rifleAction = Rifle.GetComponent<ServiceRifleAction>();
             Rifle.localPosition = new Vector3(-0.015f, 1.185f, 0.285f);
             Rifle.localRotation = Quaternion.Euler(10, -70, 0);

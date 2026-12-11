@@ -73,6 +73,47 @@ namespace Shanhe.Prototype
             return material;
         }
 
+        internal void FitFirstPersonSleeves(Animator arms)
+        {
+            foreach (SkinnedMeshRenderer sleeve in arms.GetComponentsInChildren<SkinnedMeshRenderer>())
+            {
+                if (!sleeve.enabled || (sleeve.name != "Tunic and long sleeves" &&
+                    sleeve.name != "Tunic placket and cuffs")) continue;
+                Mesh source = sleeve.sharedMesh;
+                Transform[] bones = sleeve.bones;
+                Matrix4x4[] bindPoses = source.bindposes;
+                Vector3 Joint(HumanBodyBones joint)
+                {
+                    int index = Array.IndexOf(bones, arms.GetBoneTransform(joint));
+                    if (index < 0) throw new InvalidOperationException("The viewmodel sleeves are missing " + joint);
+                    return bindPoses[index].inverse.MultiplyPoint3x4(Vector3.zero);
+                }
+
+                Vector3 leftElbow = Joint(HumanBodyBones.LeftLowerArm), rightElbow = Joint(HumanBodyBones.RightLowerArm);
+                Vector3 leftAxis = Joint(HumanBodyBones.LeftHand) - leftElbow;
+                Vector3 rightAxis = Joint(HumanBodyBones.RightHand) - rightElbow;
+                Vector3[] vertices = source.vertices;
+                for (int i = 0; i < vertices.Length; i++)
+                {
+                    Vector3 vertex = vertices[i];
+                    float leftT = Vector3.Dot(vertex - leftElbow, leftAxis) / leftAxis.sqrMagnitude;
+                    float rightT = Vector3.Dot(vertex - rightElbow, rightAxis) / rightAxis.sqrMagnitude;
+                    bool left = (vertex - leftElbow - leftAxis * Mathf.Clamp01(leftT)).sqrMagnitude <
+                        (vertex - rightElbow - rightAxis * Mathf.Clamp01(rightT)).sqrMagnitude;
+                    float t = left ? leftT : rightT;
+                    Vector3 radial = vertex - (left ? leftElbow + leftAxis * t : rightElbow + rightAxis * t);
+                    float fullness = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(-0.15f, 0.65f, t)) *
+                        (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.82f, 1, t)));
+                    vertices[i] += radial * (0.23f * fullness);
+                }
+                Mesh mesh = Instantiate(source);
+                mesh.vertices = vertices;
+                mesh.RecalculateBounds();
+                sleeve.sharedMesh = mesh;
+                owned.Add(mesh);
+            }
+        }
+
         public Transform CreateBody(Transform parent, Material uniform, Material dark, bool relaxedArms = false,
             bool foldedLegs = false, Stance stance = Stance.Standing)
         {

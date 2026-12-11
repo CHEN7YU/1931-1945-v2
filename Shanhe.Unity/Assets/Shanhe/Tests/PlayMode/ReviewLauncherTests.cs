@@ -228,6 +228,153 @@ public sealed class ReviewLauncherTests
     }
 
     [UnityTest]
+    public IEnumerator PlayerShotShowsACompleteVisibleCycle()
+    {
+        Assert.That(launcher.Open(ReviewMode.Skirmish), Is.True);
+        yield return WaitForLoad();
+        PrototypeBootstrap world = UnityEngine.Object.FindFirstObjectByType<PrototypeBootstrap>();
+        Assert.That(world.IsReady, Is.True, world.FatalError);
+        world.enabled = false;
+        world.SetPause(false);
+        float captureDelta = Time.captureDeltaTime;
+        Time.captureDeltaTime = 1f / 60;
+        try
+        {
+            SoldierActor player = world.Controlled;
+            foreach (SoldierActor actor in world.Actors)
+                if (actor != player) actor.gameObject.SetActive(false);
+            Assert.That(player.GetComponent<NavMeshAgent>().Warp(new Vector3(6, 0.12f, 4)), Is.True);
+            player.transform.rotation = Quaternion.identity;
+            player.Pitch = 0;
+            Physics.SyncTransforms();
+            world.StepSimulation(1);
+            world.AimRifle(false);
+            NraRifleman arms = Camera.main.GetComponentInChildren<NraRifleman>();
+            Camera viewmodelCamera = Camera.main.transform.Find("First person viewmodel camera").GetComponent<Camera>();
+            const string stock = "Batched Scanned worn rifle stock";
+            Transform opposingRifle = world.Actors[3].GetComponentInChildren<KevinSkirmishStudy>(true).Rifle;
+            Transform friendlyRifle = world.Actors[1].GetComponentInChildren<KevinSkirmishStudy>(true).Rifle;
+            Bounds worldStock = opposingRifle.Find(stock).GetComponent<MeshFilter>().sharedMesh.bounds;
+            Bounds friendlyStock = friendlyRifle.Find(stock).GetComponent<MeshFilter>().sharedMesh.bounds;
+            Bounds viewStock = arms.Rifle.Find(stock).GetComponent<MeshFilter>().sharedMesh.bounds;
+            Assert.That(opposingRifle.localScale, Is.EqualTo(Vector3.one * PrototypeArt.WorldServiceRifleScale));
+            Assert.That(friendlyRifle.localScale, Is.EqualTo(opposingRifle.localScale));
+            Assert.That(arms.Rifle.localScale, Is.EqualTo(Vector3.one),
+                "The first-person rifle stays on its own viewmodel camera, not on the world-rifle scale.");
+            Assert.That(worldStock.size.x, Is.GreaterThan(0.05f),
+                "The world rifle stock should have a fuller silhouette for both teams.");
+            Assert.That(friendlyStock.size, Is.EqualTo(worldStock.size),
+                "Both teams should share the same world-rifle proportions.");
+            Assert.That(viewStock.size.x, Is.GreaterThan(worldStock.size.x * 1.12f),
+                "The first-person fore-end should remain fuller than the world model.");
+            Assert.That(viewStock.size.z, Is.EqualTo(worldStock.size.z).Within(0.001f));
+            Assert.That(viewmodelCamera.fieldOfView, Is.EqualTo(62),
+                "Only the street-combat viewmodel camera should enlarge the rifle in frame.");
+            const string cuffs = "Tunic placket and cuffs";
+            GameObject originalArms = Resources.Load<GameObject>("Characters/NraFirstPersonArms");
+            Mesh Cuffs(GameObject model) => Array.Find(model.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+                skin => skin.enabled && skin.name == cuffs).sharedMesh;
+            Assert.That(Cuffs(arms.gameObject).bounds.size.z,
+                Is.GreaterThan(Cuffs(originalArms).bounds.size.z * 1.08f),
+                "The first-person cuffs should gain volume without resizing the hand rig.");
+
+            Vector3 readyPosition = arms.Rifle.localPosition;
+            PrototypeSmokeTests.SaveRifleView("player-viewmodel-ready");
+            world.AimRifle(true);
+            Assert.That(world.IsAiming, Is.True);
+            Assert.That(viewmodelCamera.WorldToViewportPoint(world.PlayerFrontSight).x, Is.EqualTo(0.5f).Within(0.002f));
+            Assert.That(viewmodelCamera.WorldToViewportPoint(world.PlayerFrontSight).y, Is.EqualTo(0.5f).Within(0.002f));
+            Vector3 stockHeel = arms.Rifle.TransformPoint(new Vector3(0, -0.055f, -0.423f));
+            Assert.That(viewmodelCamera.WorldToViewportPoint(stockHeel).z, Is.LessThan(viewmodelCamera.nearClipPlane),
+                "The near end of the wooden stock should be out of the aimed composition.");
+            Assert.That(Camera.main.WorldToViewportPoint(stockHeel).z, Is.GreaterThan(0),
+                "The viewmodel push-in must not move the actual aiming camera.");
+            Transform boltKnob = arms.Rifle.Find("Moving service rifle bolt/Batched Service rifle bolt knob");
+            Assert.That(boltKnob, Is.Not.Null);
+            Bounds knobBounds = boltKnob.GetComponent<MeshFilter>().sharedMesh.bounds;
+            Vector3 knobScreen = viewmodelCamera.WorldToViewportPoint(boltKnob.TransformPoint(knobBounds.center));
+            Assert.That(knobScreen.x, Is.InRange(0.5f, 0.9f));
+            Assert.That(knobScreen.y, Is.InRange(0.1f, 0.9f));
+            Assert.That(knobScreen.z, Is.GreaterThan(viewmodelCamera.nearClipPlane));
+            PrototypeSmokeTests.SaveRifleView("player-viewmodel-aimed");
+            world.AimRifle(false);
+            float readyMuzzleHeight = viewmodelCamera.WorldToViewportPoint(world.PlayerMuzzle).y;
+            PrototypeFeedback feedback = world.GetComponent<PrototypeFeedback>();
+            feedback.Observe(player, 0);
+            Assert.That(world.TryFireControlled(), Is.EqualTo(WeaponResult.Accepted),
+                $"paused={world.Simulation.Paused}, locked={world.Simulation.InputLocked}, blocked={world.MuzzleBlocked}, restriction={world.ShotRestriction}");
+            ServiceRifleAction action = arms.Rifle.GetComponent<ServiceRifleAction>();
+            Assert.That(knobBounds.size.x, Is.EqualTo(0.04f).Within(0.001f));
+            float peak = 0, hand = 0, sideways = 0, lift = 0, muzzleRise = 0;
+            bool sawEjectedCase = false;
+            Vector3 casingStart = default;
+            float casingTravel = 0;
+            Assert.That(action.MuzzleFlashActive, Is.True, "A shot should show a brief flash at the visible muzzle.");
+            for (int frame = 0; frame < 60; frame++)
+            {
+                world.StepSimulation(1f / 60);
+                feedback.Observe(player, 1f / 60);
+                world.AimRifle(false);
+                yield return null;
+                peak = Mathf.Max(peak, action.BoltRetraction);
+                hand = Mathf.Max(hand, action.HandWeight);
+                if (action.LatestEjectedCase != null)
+                {
+                    if (!sawEjectedCase)
+                    {
+                        casingStart = action.LatestEjectedCase.position;
+                        sawEjectedCase = true;
+                    }
+                    casingTravel = Mathf.Max(casingTravel,
+                        Vector3.Distance(casingStart, action.LatestEjectedCase.position));
+                }
+                sideways = Mathf.Max(sideways, readyPosition.x - arms.Rifle.localPosition.x);
+                lift = Mathf.Max(lift, arms.Rifle.localPosition.y - readyPosition.y);
+                if (action.HandWeight > 0.9f && feedback.Recoil == 0)
+                    muzzleRise = Mathf.Max(muzzleRise,
+                        viewmodelCamera.WorldToViewportPoint(world.PlayerMuzzle).y - readyMuzzleHeight);
+                if (action.HandWeight > 0.9f)
+                {
+                    Vector3 grip = viewmodelCamera.WorldToViewportPoint(action.OperatingPalm);
+                    Assert.That(grip.x, Is.InRange(0.03f, 0.97f));
+                    Assert.That(grip.y, Is.InRange(0.05f, 0.95f), "The bolt hand should stay in view during operation.");
+                    Assert.That(grip.z, Is.GreaterThan(0));
+                }
+                if (frame % 3 == 0) PrototypeSmokeTests.SaveRifleView("player-cycle-" + frame);
+            }
+            Assert.That(peak, Is.GreaterThan(0.09f));
+            Assert.That(hand, Is.GreaterThan(0.95f));
+            Assert.That(sideways, Is.GreaterThan(0.05f), "The rifle should shift inward so the bolt stays visible.");
+            Assert.That(lift, Is.LessThan(0.07f), "Cycling should not lift the entire rifle into the center of the view.");
+            Assert.That(muzzleRise, Is.LessThan(0.04f), "Once recoil settles, cycling should keep the muzzle near its ready screen height.");
+            Assert.That(sawEjectedCase, Is.True, "The bolt should eject a spent casing during its rearward travel.");
+            Assert.That(casingTravel, Is.GreaterThan(0.03f), "The casing should visibly travel away from the receiver.");
+            Assert.That(player.State.Weapon.IsCycling, Is.False);
+            Assert.That(action.BoltRetraction, Is.LessThan(0.001f));
+
+            world.AimRifle(true);
+            Assert.That(world.TryFireControlled(), Is.EqualTo(WeaponResult.Accepted));
+            const float midCycle = WeaponState.CycleDuration / 2;
+            world.StepSimulation(midCycle);
+            feedback.Observe(player, midCycle);
+            world.AimRifle(true);
+            Assert.That(world.IsAiming, Is.False, "Holding aim should not hold the rifle at sight height during the cycle.");
+            Assert.That(viewmodelCamera.WorldToViewportPoint(world.PlayerMuzzle).y - readyMuzzleHeight,
+                Is.LessThan(0.04f));
+            world.StepSimulation(WeaponState.CycleDuration);
+            world.AimRifle(true);
+            Assert.That(world.IsAiming, Is.True, "Held aim should resume when the cycle ends.");
+            Vector3 restoredSight = viewmodelCamera.WorldToViewportPoint(world.PlayerFrontSight);
+            Assert.That(Vector2.Distance(restoredSight, new Vector2(0.5f, 0.5f)), Is.LessThan(0.002f));
+        }
+        finally
+        {
+            Time.captureDeltaTime = captureDelta;
+            world.SetPause(true);
+        }
+    }
+
+    [UnityTest]
     public IEnumerator OpposingSkirmishGaitKeepsItsOwnSkinAndCombatGrip()
     {
         Assert.That(launcher.Open(ReviewMode.Skirmish), Is.True);

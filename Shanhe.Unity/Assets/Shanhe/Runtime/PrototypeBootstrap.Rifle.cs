@@ -14,7 +14,7 @@ namespace Shanhe.Prototype
         private Vector3 RearSightPoint => DetailedCharacters ? new Vector3(0, 0.04f, 0.069f) : PrototypeArt.PrototypeRifleRearSight;
         private Vector3 FrontSightPoint => DetailedCharacters ? new Vector3(0, 0.04f, 0.64f) : PrototypeArt.PrototypeRifleFrontSight;
         private Quaternion SightRotation => Quaternion.Inverse(Quaternion.LookRotation(FrontSightPoint - RearSightPoint));
-        private Vector3 SightPosition => Vector3.forward * 0.5f - SightRotation * RearSightPoint;
+        private Vector3 SightPosition => Vector3.forward * 0.54f - SightRotation * RearSightPoint;
 
         public bool IsAiming => isAiming;
         public bool MuzzleBlocked { get; private set; }
@@ -54,6 +54,10 @@ namespace Shanhe.Prototype
             float progress = reload ? 1 - controlled.State.Weapon.ReloadRemaining /
                 controlled.State.Weapon.ReloadDuration : 0;
             float reach = reload ? Mathf.SmoothStep(0, 1, Mathf.Min(progress / 0.18f, (1 - progress) / 0.14f)) : 0;
+            bool cycling = controlled.State.Weapon.IsCycling;
+            float cycleProgress = cycling ? 1 - controlled.State.Weapon.CycleRemaining / WeaponState.CycleDuration : 0;
+            float cyclePose = StreetCombat && cycling ?
+                Mathf.SmoothStep(0, 1, Mathf.Min(cycleProgress / 0.18f, (1 - cycleProgress) / 0.18f)) : 0;
             bool aim = requestedAim && !Simulation.Paused && !Simulation.InputLocked &&
                 !reload && (!StreetCombat || !controlled.State.Weapon.IsCycling) &&
                 !controlled.State.IsSprinting && controlled.State.SprintRecoveryRemaining <= 0;
@@ -78,6 +82,11 @@ namespace Shanhe.Prototype
                     rotation = Quaternion.Slerp(Quaternion.Euler(-recoil * 8 - blocked * 69, 0, 0),
                         Quaternion.Euler(-12 - blocked * 69, -12, -25), reach);
                 }
+                else if (DetailedCharacters && cyclePose > 0)
+                {
+                    position += new Vector3(-0.06f, 0.05f, 0.12f) * cyclePose;
+                    rotation *= Quaternion.Slerp(Quaternion.identity, Quaternion.Euler(5, -5, -9), cyclePose);
+                }
             }
             Pose(aim, 0, out Vector3 actionPosition, out Quaternion actionRotation);
             Vector3 actionMuzzle = view.transform.TransformPoint(actionPosition + actionRotation * RifleMuzzlePoint);
@@ -85,6 +94,13 @@ namespace Shanhe.Prototype
                 BarrelBlocked(controlled, controlled.Eye, actionMuzzle);
             isAiming = aim && !MuzzleBlocked;
             view.fieldOfView = isAiming ? 48 : 72;
+            if (viewmodelCamera != null)
+            {
+                viewmodelCamera.fieldOfView = StreetCombat ? (isAiming ? 76 : 62) : 75;
+                // Only the overlay moves; keep ADS travel on the sight line.
+                viewmodelCamera.transform.localPosition = !StreetCombat || MuzzleBlocked ? Vector3.zero :
+                    isAiming ? Vector3.forward * 0.13f : new Vector3(0.035f, -0.028f, 0.065f) * reach;
+            }
 
             Pose(isAiming, MuzzleBlocked ? 1 : 0, out actionPosition, out actionRotation);
             viewRifle.SetLocalPositionAndRotation(actionPosition, actionRotation);

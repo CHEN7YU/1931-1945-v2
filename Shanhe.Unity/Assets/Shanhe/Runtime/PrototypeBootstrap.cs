@@ -19,6 +19,7 @@ namespace Shanhe.Prototype
         private readonly List<SoldierActor> friends = new List<SoldierActor>();
         private readonly List<PrototypeDoor> doors = new List<PrototypeDoor>();
         private Camera view;
+        private Camera viewmodelCamera;
         private Transform viewRifle;
         private NraRifleman viewArms;
         private SoldierActor controlled;
@@ -245,7 +246,8 @@ namespace Shanhe.Prototype
             feedback = gameObject.AddComponent<PrototypeFeedback>();
             feedback.Initialize();
             foreach (PrototypeDoor interactiveDoor in doors) feedback.BindDoor(interactiveDoor);
-            viewRifle = DetailedCharacters ? art.CreateServiceRifle(view.transform) : art.CreateRifle(view.transform, true);
+            viewRifle = DetailedCharacters ? art.CreateServiceRifle(view.transform, fullerViewmodel: StreetCombat) :
+                art.CreateRifle(view.transform, true);
             rifleRest = DetailedCharacters ? new Vector3(0.15f, -0.23f, 0.48f) :
                 new Vector3(0.24f, -0.23f, 0.62f);
             viewRifle.localPosition = rifleRest;
@@ -258,19 +260,20 @@ namespace Shanhe.Prototype
                 viewArms = model.GetComponent<NraRifleman>();
                 if (viewArms == null) throw new InvalidOperationException("The first-person arms have no humanoid grip driver.");
                 viewArms.Initialize(art);
+                if (StreetCombat) art.FitFirstPersonSleeves(viewArms.Animator);
                 viewArms.BindFirstPersonRifle(viewRifle);
                 foreach (Transform part in viewRifle.GetComponentsInChildren<Transform>(true))
                     part.gameObject.layer = 9;
-                var weaponCamera = new GameObject("First person viewmodel camera").AddComponent<Camera>();
-                weaponCamera.transform.SetParent(view.transform, false);
-                weaponCamera.CopyFrom(view);
-                weaponCamera.cullingMask = 1 << 9;
-                weaponCamera.fieldOfView = 75;
-                weaponCamera.nearClipPlane = 0.015f;
-                weaponCamera.clearFlags = CameraClearFlags.Depth;
-                weaponCamera.GetUniversalAdditionalCameraData().renderType = CameraRenderType.Overlay;
+                viewmodelCamera = new GameObject("First person viewmodel camera").AddComponent<Camera>();
+                viewmodelCamera.transform.SetParent(view.transform, false);
+                viewmodelCamera.CopyFrom(view);
+                viewmodelCamera.cullingMask = 1 << 9;
+                viewmodelCamera.fieldOfView = StreetCombat ? 62 : 75;
+                viewmodelCamera.nearClipPlane = 0.015f;
+                viewmodelCamera.clearFlags = CameraClearFlags.Depth;
+                viewmodelCamera.GetUniversalAdditionalCameraData().renderType = CameraRenderType.Overlay;
                 view.cullingMask &= ~(1 << 9);
-                view.GetUniversalAdditionalCameraData().cameraStack.Add(weaponCamera);
+                view.GetUniversalAdditionalCameraData().cameraStack.Add(viewmodelCamera);
             }
             SynchronizeControl();
             Physics.SyncTransforms();
@@ -751,6 +754,16 @@ namespace Shanhe.Prototype
         public void ResolveShot(SoldierActor shooter, Vector3 origin, Vector3 direction)
         {
             feedback.Shot(shooter, controlled);
+            ServiceRifleAction action = shooter == controlled && viewRifle != null
+                ? viewRifle.GetComponent<ServiceRifleAction>() : null;
+            if (action == null && shooter.RefinedVisual != null)
+                action = shooter.RefinedVisual.Rifle.GetComponent<ServiceRifleAction>();
+            if (action == null)
+            {
+                KevinSkirmishStudy study = shooter.GetComponent<KevinSkirmishStudy>();
+                if (study != null) action = study.Rifle.GetComponent<ServiceRifleAction>();
+            }
+            if (action != null) action.PlayMuzzleFlash();
             Vector3 end = origin + direction * RifleShotRange;
             if (RaycastShot(origin, direction, out RaycastHit hit))
             {

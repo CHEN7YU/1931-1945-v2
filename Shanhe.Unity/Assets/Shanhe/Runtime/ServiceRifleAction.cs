@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Shanhe.Core;
 using UnityEngine;
 
@@ -11,7 +12,20 @@ namespace Shanhe.Prototype
         private Transform loadingClip;
         private Vector3 clipSeat;
         private Transform[] cartridges;
+        private Renderer muzzleFlash;
+        private float muzzleFlashRemaining;
+        private bool ejectedThisCycle;
+        private readonly List<EjectedCase> ejectedCases = new List<EjectedCase>();
+        private struct EjectedCase
+        {
+            public Transform Transform;
+            public Vector3 Velocity;
+            public float Remaining;
+        }
+
         public bool LoadingClipVisible => loadingClip != null && loadingClip.gameObject.activeSelf;
+        public bool MuzzleFlashActive => muzzleFlash != null && muzzleFlash.enabled;
+        public Transform LatestEjectedCase { get; private set; }
         public float HandWeight { get; private set; }
         public Vector3 OperatingPalm { get; private set; }
         public Quaternion OperatingRotation { get; private set; }
@@ -20,7 +34,7 @@ namespace Shanhe.Prototype
         public Vector3 LoadingThumbTarget { get; private set; }
         public float ThumbPressWeight { get; private set; }
 
-        public void Initialize(Transform movingBolt, Transform clip, Transform[] rounds)
+        public void Initialize(Transform movingBolt, Transform clip, Transform[] rounds, Renderer flash)
         {
             if (movingBolt == null) throw new ArgumentNullException(nameof(movingBolt));
             if (clip == null || rounds == null || rounds.Length != WeaponState.Capacity)
@@ -31,7 +45,16 @@ namespace Shanhe.Prototype
             loadingClip = clip;
             clipSeat = clip.localPosition;
             cartridges = rounds;
+            muzzleFlash = flash;
+            if (muzzleFlash != null) muzzleFlash.enabled = false;
             loadingClip.gameObject.SetActive(false);
+        }
+
+        public void PlayMuzzleFlash()
+        {
+            if (muzzleFlash == null) return;
+            muzzleFlash.enabled = true;
+            muzzleFlashRemaining = 0.055f;
         }
 
         public void Refresh(WeaponState state)
@@ -39,6 +62,15 @@ namespace Shanhe.Prototype
             if (state == null) throw new ArgumentNullException(nameof(state));
             if (bolt == null) throw new InvalidOperationException("The rifle needs a separate moving bolt.");
             float phase = state.IsCycling ? 1 - state.CycleRemaining / WeaponState.CycleDuration : 0;
+            if (state.IsCycling && phase >= 0.52f && !ejectedThisCycle)
+            {
+                EjectCase();
+                ejectedThisCycle = true;
+            }
+            else if (!state.IsCycling)
+            {
+                ejectedThisCycle = false;
+            }
             ReloadProgress = state.IsReloading ? 1 - state.ReloadRemaining / state.ReloadDuration : 0;
             float lift = Ramp(0.06f, 0.25f, phase) * (1 - Ramp(0.79f, 0.96f, phase));
             float pull = Ramp(0.25f, 0.48f, phase) * (1 - Ramp(0.54f, 0.79f, phase));
@@ -83,6 +115,55 @@ namespace Shanhe.Prototype
                 cartridges[i].gameObject.SetActive(i < missing && clipSeat.y + height >= 0.023f);
                 cartridges[i].localPosition = new Vector3(0, height, 0);
             }
+        }
+
+        private void Update()
+        {
+            float seconds = Time.deltaTime;
+            if (muzzleFlashRemaining > 0)
+            {
+                muzzleFlashRemaining = Mathf.Max(0, muzzleFlashRemaining - seconds);
+                if (muzzleFlashRemaining == 0 && muzzleFlash != null) muzzleFlash.enabled = false;
+            }
+            for (int i = ejectedCases.Count - 1; i >= 0; i--)
+            {
+                EjectedCase casing = ejectedCases[i];
+                if (casing.Transform == null || casing.Remaining <= 0)
+                {
+                    if (casing.Transform != null) Destroy(casing.Transform.gameObject);
+                    ejectedCases.RemoveAt(i);
+                    continue;
+                }
+                casing.Velocity += Physics.gravity * seconds;
+                casing.Transform.position += casing.Velocity * seconds;
+                casing.Transform.Rotate(new Vector3(420, 620, 360) * seconds, Space.Self);
+                casing.Remaining -= seconds;
+                ejectedCases[i] = casing;
+            }
+        }
+
+        private void EjectCase()
+        {
+            if (cartridges == null || cartridges.Length == 0) return;
+            GameObject casing = Instantiate(cartridges[0].gameObject);
+            casing.name = "Ejected rifle casing";
+            casing.transform.SetParent(null, true);
+            casing.transform.SetPositionAndRotation(
+                transform.TransformPoint(new Vector3(0.055f, 0.022f, -0.055f)),
+                Quaternion.LookRotation(transform.right + transform.up * 0.3f, transform.forward));
+            int layer = gameObject.layer;
+            foreach (Transform part in casing.GetComponentsInChildren<Transform>(true))
+                part.gameObject.layer = layer;
+            foreach (Renderer renderer in casing.GetComponentsInChildren<Renderer>(true))
+                if (renderer.name.Contains("bullet jacket")) renderer.enabled = false;
+            casing.SetActive(true);
+            ejectedCases.Add(new EjectedCase
+            {
+                Transform = casing.transform,
+                Velocity = transform.TransformDirection(new Vector3(0.85f, 1.15f, 0.1f)),
+                Remaining = 1.15f
+            });
+            LatestEjectedCase = casing.transform;
         }
 
         public void RefreshAuthoredCycle(WeaponState state, float unlock, float retraction)

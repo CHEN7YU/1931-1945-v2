@@ -118,6 +118,11 @@ namespace Shanhe.Prototype
             }
             if (world.Feedback != null && world.Feedback.ShowingHit)
                 GUI.Label(new Rect(630, 345, 30, 30), "x", title);
+            else if (world.IsAiming)
+            {
+                DrawColor(new Rect(637, 357, 6, 6), new Color(0, 0, 0, 0.85f));
+                DrawColor(new Rect(639, 359, 2, 2), Color.white);
+            }
             else if (!world.IsAiming)
                 GUI.Label(new Rect(630, 345, 30, 30), "+", title);
             string restriction = world.ShotRestriction;

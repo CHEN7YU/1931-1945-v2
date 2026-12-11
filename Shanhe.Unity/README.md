@@ -58,6 +58,21 @@ equipment and unmodified mesh bind poses; their shoe surfaces provide native
 rig ground contacts. Visible rifle fitting, AI muzzle positions and fallen
 visuals follow the replacement rig for both teams. The first-person arms and
 other modes retain their previous appearance and animation path.
+The rifle remains a
+Zhongzheng-style placeholder, with a base mesh approximately 1.11 m long
+and a slightly larger world model, not an accurate
+Hanyang 88 model. In street combat, the first-person bolt cycle shifts the
+rifle inward, keeping the muzzle near its ready height and the operating hand
+visible before returning to the ready pose. Shots add a brief muzzle flash;
+the bolt cycle ejects a short-lived spent casing.
+The street-combat viewmodel uses a tighter first-person-only camera,
+with a fuller fore-end and sleeves. Its overlay camera moves in during
+aiming and reframes the loading hand during reload. Satin receiver steel
+and brighter brass help separate the mechanism and clip from wood and
+sleeves. Both the first- and third-person rifles
+have a broader stock and receiver; only the third-person model is uniformly
+scaled to read larger beside the soldier. The first-person framing does not
+change the grip, sight line, world camera, obstruction check, or action timings.
 The optional Human1 model, textures and Unity import metadata stay local; see
 `Assets\Art\Characters\Human1Trial\README.txt` for setup. The default 3v3
 appearance does not require the Human1 files.
