@@ -2625,6 +2625,134 @@ public sealed class ReviewLauncherTests
         Assert.That(greatestLeftWrist, Is.LessThan(55), "The support wrist must not fold back through the forearm.");
     }
 
+    [UnityTest]
+    public IEnumerator StreetLoadingHandStaysOutsideTheCartridgeStack()
+    {
+        Assert.That(launcher.Open(ReviewMode.StreetCombat), Is.True);
+        yield return WaitForLoad();
+        PrototypeBootstrap world = UnityEngine.Object.FindFirstObjectByType<PrototypeBootstrap>();
+        world.enabled = false;
+        world.SetPause(false);
+        SoldierActor player = world.Controlled;
+        Assert.That(player.GetComponent<NavMeshAgent>().Warp(new Vector3(6, 0.12f, 4)), Is.True);
+        player.transform.rotation = Quaternion.identity;
+        world.AimRifle(false);
+        NraRifleman arms = Camera.main.GetComponentInChildren<NraRifleman>();
+        Transform clip = arms.Rifle.Find("Visible rifle loading clip");
+        var skin = Array.Find(arms.GetComponentsInChildren<SkinnedMeshRenderer>(), r => r.name == "Articulated hands");
+        Assert.That(skin, Is.Not.Null);
+        Transform[] bones = skin.bones;
+        var rightSkin = new List<int>();
+        BoneWeight[] weights = skin.sharedMesh.boneWeights;
+        for (int i = 0; i < weights.Length; i++)
+            if (bones[weights[i].boneIndex0].IsChildOf(arms.RightHand))
+                rightSkin.Add(i);
+        Assert.That(rightSkin.Count, Is.GreaterThan(0));
+        var rounds = new List<(Transform round, Bounds bounds)>();
+        foreach (Transform round in clip)
+        {
+            if (!round.name.StartsWith("Rifle cartridge ", StringComparison.Ordinal)) continue;
+            bool first = true;
+            Bounds bounds = default;
+            foreach (MeshFilter filter in round.GetComponentsInChildren<MeshFilter>(true))
+                foreach (Vector3 vertex in filter.sharedMesh.vertices)
+                {
+                    Vector3 point = round.InverseTransformPoint(filter.transform.TransformPoint(vertex));
+                    if (first) { bounds = new Bounds(point, Vector3.zero); first = false; }
+                    else bounds.Encapsulate(point);
+                }
+            Assert.That(first, Is.False);
+            rounds.Add((round, bounds));
+        }
+        Assert.That(rounds.Count, Is.EqualTo(WeaponState.Capacity));
+        var posed = new Mesh();
+        var vertices = new List<Vector3>(weights.Length);
+        var penetrations = new List<string>();
+        try
+        {
+            for (int missing = 1; missing <= WeaponState.Capacity; missing++)
+            {
+                for (int shot = 0; shot < missing; shot++)
+                {
+                    Assert.That(player.State.Weapon.Fire(), Is.EqualTo(WeaponResult.Accepted));
+                    player.State.Weapon.Tick(WeaponState.CycleDuration);
+                }
+                if (!player.State.Weapon.IsReloading)
+                    Assert.That(player.State.Weapon.RequestReload(), Is.EqualTo(WeaponResult.Accepted));
+                const int frames = 240;
+                float step = player.State.Weapon.ReloadRemaining / frames;
+                float deepest = 0;
+                string sample = "";
+                int occupiedFrames = 0;
+                float greatestTilt = 0;
+                var roundTiltPeaks = new float[WeaponState.Capacity];
+                var roundTiltPeakFrames = new int[WeaponState.Capacity];
+                for (int frame = 0; frame < frames; frame++)
+                {
+                    world.AimRifle(false);
+                    bool any = false;
+                    Bounds volume = default;
+                    for (int index = 0; index < rounds.Count; index++)
+                    {
+                        var (round, bounds) = rounds[index];
+                        if (!round.gameObject.activeInHierarchy) continue;
+                        Quaternion roundRotation = round.localRotation;
+                        Vector3 extent = roundRotation * bounds.extents;
+                        extent = new Vector3(Mathf.Abs(extent.x), Mathf.Abs(extent.y), Mathf.Abs(extent.z));
+                        Vector3 center = round.localPosition + roundRotation * bounds.center;
+                        var current = new Bounds(center, extent * 2);
+                        if (any) volume.Encapsulate(current);
+                        else { volume = current; any = true; }
+                        float tilt = Quaternion.Angle(Quaternion.identity, roundRotation);
+                        greatestTilt = Mathf.Max(greatestTilt, tilt);
+                        if (tilt > roundTiltPeaks[index])
+                        {
+                            roundTiltPeaks[index] = tilt;
+                            roundTiltPeakFrames[index] = frame;
+                        }
+                    }
+                    if (any)
+                    {
+                        occupiedFrames++;
+                        skin.BakeMesh(posed);
+                        posed.GetVertices(vertices);
+                        Matrix4x4 toClip = clip.worldToLocalMatrix * skin.transform.localToWorldMatrix;
+                        Vector3 lo = volume.min, hi = volume.max;
+                        foreach (int index in rightSkin)
+                        {
+                            Vector3 p = toClip.MultiplyPoint3x4(vertices[index]);
+                            float depth = Mathf.Min(Mathf.Min(p.x - lo.x, hi.x - p.x),
+                                Mathf.Min(Mathf.Min(p.y - lo.y, hi.y - p.y), Mathf.Min(p.z - lo.z, hi.z - p.z)));
+                            if (depth <= deepest) continue;
+                            deepest = depth;
+                            sample = $"frame {frame}/{frames}, {bones[weights[index].boneIndex0].name} at {p:F4}";
+                        }
+                    }
+                    player.State.Weapon.Tick(step);
+                }
+                player.State.Weapon.Tick(player.State.Weapon.ReloadRemaining);
+                Assert.That(occupiedFrames, Is.GreaterThan(frames / 6), "The sampled clip should actually present cartridges.");
+                Assert.That(greatestTilt, Is.GreaterThan(6f),
+                    "The visible rounds should tip slightly as the thumb presses them into the receiver.");
+                if (missing == WeaponState.Capacity)
+                {
+                    Assert.That(roundTiltPeakFrames[WeaponState.Capacity - 1],
+                        Is.LessThan(roundTiltPeakFrames[WeaponState.Capacity - 2]),
+                        "The uppermost cartridge should tip before the next cartridge follows.");
+                    Assert.That(roundTiltPeakFrames[WeaponState.Capacity - 2] -
+                        roundTiltPeakFrames[WeaponState.Capacity - 1], Is.GreaterThan(1));
+                }
+                foreach (var (round, _) in rounds)
+                    Assert.That(Quaternion.Angle(Quaternion.identity, round.localRotation), Is.LessThan(0.01f),
+                        "Cartridges should return to their neutral pose after the reload.");
+                if (deepest > 0.0015f) penetrations.Add($"{missing} rounds: {deepest:F4} into the stack ({sample})");
+            }
+        }
+        finally { UnityEngine.Object.Destroy(posed); }
+        Assert.That(penetrations, Is.Empty,
+            "The rendered fingers must stay out of the continuous cartridge envelope, including gaps between rounds.");
+    }
+
     private static void AssertClipStartsBelowView(Transform clip, Camera view)
     {
         Assert.That(clip.gameObject.activeInHierarchy, Is.True);

@@ -260,7 +260,11 @@ namespace Shanhe.Prototype
                 viewArms = model.GetComponent<NraRifleman>();
                 if (viewArms == null) throw new InvalidOperationException("The first-person arms have no humanoid grip driver.");
                 viewArms.Initialize(art);
-                if (StreetCombat) art.FitFirstPersonSleeves(viewArms.Animator);
+                if (StreetCombat)
+                {
+                    art.FitFirstPersonSleeves(viewArms.Animator);
+                    art.ShadeFirstPersonHands(viewArms.Animator);
+                }
                 viewArms.BindFirstPersonRifle(viewRifle);
                 foreach (Transform part in viewRifle.GetComponentsInChildren<Transform>(true))
                     part.gameObject.layer = 9;

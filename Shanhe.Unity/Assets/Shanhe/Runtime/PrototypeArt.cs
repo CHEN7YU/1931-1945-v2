@@ -73,6 +73,22 @@ namespace Shanhe.Prototype
             return material;
         }
 
+        internal void ShadeFirstPersonHands(Animator arms)
+        {
+            var skin = Array.Find(arms.GetComponentsInChildren<SkinnedMeshRenderer>(),
+                part => part.enabled && part.name == "Articulated hands");
+            Shader shader = Resources.Load<Shader>("FirstPersonHandSkin");
+            if (skin == null || skin.sharedMaterial == null || shader == null)
+                throw new InvalidOperationException("The viewmodel requires its hand skin and close-up shader.");
+            Material original = skin.sharedMaterial;
+            var material = new Material(shader) { name = "First-person hand skin" };
+            material.SetTexture("_BaseMap", original.GetTexture("_BaseMap"));
+            material.SetTexture("_BumpMap", original.GetTexture("_BumpMap"));
+            material.SetColor("_BaseColor", original.GetColor("_BaseColor"));
+            skin.sharedMaterial = material;
+            owned.Add(material);
+        }
+
         internal void FitFirstPersonSleeves(Animator arms)
         {
             foreach (SkinnedMeshRenderer sleeve in arms.GetComponentsInChildren<SkinnedMeshRenderer>())

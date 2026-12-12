@@ -85,10 +85,13 @@ rounded rails; the transverse bolt detail has a rounded end and a shallow
 curve rather than a flat face. During reload the hand passes over the receiver,
 then stays in frame and turns as the clip enters from underneath. A dark strip
 crosses the middle of the brass cases. A cartridge-only reflection follows the
-curved metal without changing the level lighting. The hand curls the index and
-middle fingers back so the thumb reads in front of them as it presses. The empty
-clip drops out of view as the fingers open, and the hand arcs around the bolt
-knob on its way back to the grip. Rounded satin steel
+curved metal without changing the level lighting. The fingers curl along the
+outside of the stack, and the skinned thumb stays above its top edge as it
+presses. The exposed rounds tip slightly in sequence under pressure before
+settling back into alignment. The close-up hand material adds palm creases and
+soft skin highlights without changing the world soldier's material. The empty
+clip withdraws lower in the frame and drops out of sight as the fingers open. The hand arcs
+around the bolt knob on its way back to the grip. Rounded satin steel
 shoulders carry the highlight along the receiver; brighter brass and a lightly
 burnished walnut finish help separate the mechanism and clip from wood and
 sleeves. Both rifles have a broader stock and receiver; only the third-person

@@ -28,6 +28,7 @@ namespace Shanhe.Prototype
         private Transform loadingClip;
         private Vector3 clipSeat;
         private Transform[] cartridges;
+        private Bounds cartridgeBounds;
         private Renderer muzzleFlash;
         private ParticleSystem muzzleSmoke;
         private bool firstPersonViewmodel;
@@ -53,6 +54,12 @@ namespace Shanhe.Prototype
         public Vector3 LoadingThumbTarget { get; private set; }
         public float ThumbPressWeight { get; private set; }
         internal float ClipGripWeight { get; private set; }
+        internal float ClipSupportWeight { get; private set; }
+        internal float ClipSideWeight { get; private set; }
+        internal Vector3 ClipSide => loadingClip.right;
+        internal Vector3 ClipUp => loadingClip.up;
+        internal Vector3? VisibleStackEdge { get; private set; }
+        internal bool HasFirstPersonLoadingPose => firstPersonViewmodel;
 
         public void Initialize(Transform movingBolt, Vector3 knobCenter, Transform clip, Transform[] rounds, Renderer flash,
             bool firstPersonViewmodel, ParticleSystem smoke)
@@ -70,6 +77,22 @@ namespace Shanhe.Prototype
             muzzleFlash = flash;
             muzzleSmoke = smoke;
             this.firstPersonViewmodel = firstPersonViewmodel;
+            if (firstPersonViewmodel)
+            {
+                bool firstVertex = true;
+                foreach (MeshFilter part in rounds[0].GetComponentsInChildren<MeshFilter>())
+                    foreach (Vector3 vertex in part.sharedMesh.vertices)
+                    {
+                        Vector3 local = rounds[0].InverseTransformPoint(part.transform.TransformPoint(vertex));
+                        if (firstVertex)
+                        {
+                            cartridgeBounds = new Bounds(local, Vector3.zero);
+                            firstVertex = false;
+                        }
+                        else cartridgeBounds.Encapsulate(local);
+                    }
+                if (firstVertex) throw new InvalidOperationException("The viewmodel cartridges need visible mesh geometry.");
+            }
             if (muzzleFlash != null) muzzleFlash.enabled = false;
             loadingClip.gameObject.SetActive(false);
         }
@@ -112,7 +135,8 @@ namespace Shanhe.Prototype
             float feedTravel = feed * ((missing - 1) * 0.012f + 0.022f);
             float feedHeight = Mathf.Max(0.025f, clipSeat.y + (missing - 1) * 0.012f - feedTravel);
             float thumbDepth = firstPersonViewmodel ? 0.006f : 0.024f;
-            LoadingThumbTarget = transform.TransformPoint(new Vector3(clipSeat.x, feedHeight + 0.006f, clipSeat.z - thumbDepth));
+            float thumbHeight = firstPersonViewmodel ? 0.015f : 0.006f;
+            LoadingThumbTarget = transform.TransformPoint(new Vector3(clipSeat.x, feedHeight + thumbHeight, clipSeat.z - thumbDepth));
             ThumbPressWeight = firstPersonViewmodel ?
                 Ramp(0.49f, FirstPersonClipPress, ReloadProgress) * (1 - Ramp(0.66f, 0.72f, ReloadProgress)) :
                 Ramp(0.43f, 0.49f, ReloadProgress) * (1 - Ramp(0.71f, 0.78f, ReloadProgress));
@@ -126,6 +150,8 @@ namespace Shanhe.Prototype
             ApplyBoltPose(lift, pull);
             OpenHandWeight = 0;
             ClipGripWeight = 0;
+            ClipSupportWeight = 0;
+            ClipSideWeight = 0;
             if (firstPersonViewmodel && !state.IsReloading)
             {
                 // Regrip promptly while the remaining wrist motion eases past the cycle boundary.
@@ -158,7 +184,7 @@ namespace Shanhe.Prototype
                 float present = firstPersonViewmodel ? Ramp(reveal, 0.395f, t) * (1 - Ramp(0.40f, seat, t)) : 0;
                 float gather = firstPersonViewmodel ? Ramp(0.235f, 0.308f, t) * (1 - Ramp(0.322f, 0.39f, t)) : 0;
                 float extracting = Ramp(withdraw, withdrawn, t);
-                Vector3 withdrawal = new Vector3(0.1f, 0.1f, 0) * extracting;
+                Vector3 withdrawal = new Vector3(0.1f, firstPersonViewmodel ? 0.04f : 0.1f, 0) * extracting;
                 Vector3 pickup = transform.TransformPoint(firstPersonViewmodel
                     ? new Vector3(0.156f, 0.008f, -0.169f) : new Vector3(0.18f, -0.3f, -0.3f));
                 Vector3 gripOffset = new Vector3(0.04f, 0.022f, 0);
@@ -191,16 +217,23 @@ namespace Shanhe.Prototype
                     clipSeat + withdrawal;
                 if (firstPersonViewmodel)
                 {
+                    ClipSupportWeight = Ramp(0.30f, 0.352f, t) * (1 - Ramp(0.66f, FirstPersonClipWithdraw, t));
+                    ClipSideWeight = ClipSupportWeight * (1 - Ramp(0.52f, 0.566f, t));
                     if (t < seat)
                     {
                         // Bring the clip into the turned hand from below the overlay, without taking the wrist out of frame.
                         float tucked = 1 - Ramp(0.297f, 0.352f, t);
                         loadingClip.localPosition += new Vector3(0.003f, -0.145f, -0.004f) * tucked;
-                        ClipGripWeight = Ramp(0.315f, 0.359f, t) * (1 - Ramp(0.445f, seat, t));
-                        if (ClipGripWeight > 0)
-                            LoadingThumbTarget = loadingClip.TransformPoint(new Vector3(0.005f,
-                                (missing - 1) * 0.012f + 0.007f, -0.018f));
                     }
+                    ClipGripWeight = Ramp(0.315f, 0.359f, t) * (1 - Ramp(seat, FirstPersonClipPress, t));
+                    if (ClipGripWeight > 0)
+                    {
+                        Vector3 clipThumb = loadingClip.TransformPoint(new Vector3(0.012f,
+                            (missing - 1) * 0.012f + 0.015f, -0.021f));
+                        LoadingThumbTarget = Vector3.Lerp(clipThumb, LoadingThumbTarget, Ramp(seat, 0.535f, t));
+                    }
+                    // Offset the hand alone; shifting the clip by the same amount would retain the overlap.
+                    OperatingPalm += loadingClip.right * (0.014f * ClipSideWeight);
                     float drop = Ramp(FirstPersonClipLetGo, FirstPersonClipOffscreen, t);
                     // Clear the overlay before hiding the prop, rather than removing it in the palm.
                     loadingClip.localPosition += new Vector3(0.50f, -0.64f, -0.12f) * drop;
@@ -218,11 +251,32 @@ namespace Shanhe.Prototype
             float clipEntry = firstPersonViewmodel ? FirstPersonClipEntry : reveal;
             loadingClip.gameObject.SetActive(state.IsReloading && ReloadProgress >= clipEntry &&
                 ReloadProgress < (firstPersonViewmodel ? FirstPersonClipOffscreen : 0.79f));
+            VisibleStackEdge = null;
+            Vector3 cartridgePivot = new Vector3(cartridgeBounds.center.x, cartridgeBounds.center.y,
+                cartridgeBounds.min.z);
             for (int i = 0; i < cartridges.Length; i++)
             {
                 float height = i * 0.012f - feedTravel;
                 cartridges[i].gameObject.SetActive(i < missing && clipSeat.y + height >= 0.023f);
-                cartridges[i].localPosition = new Vector3(0, height, 0);
+                float tilt = 0;
+                if (firstPersonViewmodel && state.IsReloading && i < missing)
+                {
+                    int rank = missing - i - 1;
+                    float peak = 0.59f + rank * 0.018f;
+                    float pulse = Mathf.Clamp01((ReloadProgress - (peak - 0.055f)) / 0.11f);
+                    tilt = (6.3f - rank * 0.75f) * Mathf.Sin(Mathf.PI * pulse);
+                }
+                Quaternion rotation = Quaternion.AngleAxis(tilt, Vector3.right);
+                cartridges[i].localRotation = rotation;
+                cartridges[i].localPosition = new Vector3(0, height, 0) + cartridgePivot -
+                    rotation * cartridgePivot;
+                if (firstPersonViewmodel && LoadingClipVisible && cartridges[i].gameObject.activeSelf)
+                {
+                    Vector3 center = cartridges[i].localPosition + rotation * cartridgeBounds.center;
+                    Vector3 extent = rotation * cartridgeBounds.extents;
+                    extent = new Vector3(Mathf.Abs(extent.x), Mathf.Abs(extent.y), Mathf.Abs(extent.z));
+                    VisibleStackEdge = loadingClip.TransformPoint(center.x + extent.x, center.y + extent.y, 0);
+                }
             }
         }
 

@@ -29,7 +29,10 @@ namespace Shanhe.Prototype
         private readonly Transform[] operatingThumb = new Transform[3];
         private readonly Transform[] rightFingerRoots = new Transform[5];
         private readonly (Transform bone, Quaternion rotation)[] openRightFingers = new (Transform, Quaternion)[15];
+        private readonly (Transform bone, Quaternion rotation)[] clipFingers = new (Transform, Quaternion)[12];
         private readonly (Transform bone, Quaternion rotation)[] pressFingers = new (Transform, Quaternion)[6];
+        private List<(Transform joint, Vector3 bindPoint)>[] loadingDigitSkin;
+        private readonly List<Vector3> digitOffsets = new List<Vector3>();
         private Vector3 rightPalmAnchor;
         private Quaternion rightGripFrame, leftGripFrame;
         private Vector3 rightElbowHint, leftElbowHint;
@@ -315,6 +318,7 @@ namespace Shanhe.Prototype
             rifleAction = Rifle.GetComponent<ServiceRifleAction>();
             combatWeapon = weapon;
             firstPerson = true;
+            if (rifleAction != null && rifleAction.HasFirstPersonLoadingPose) CacheLoadingDigitSkin();
             animator.applyRootMotion = false;
             animator.speed = 0;
             combatHipsPosition = hips.localPosition;
@@ -476,7 +480,8 @@ namespace Shanhe.Prototype
             float[,] flexion = side == "R" ? new float[,] { { 5.5f, 10, -8.5f }, { 2, 5, 4 },
                 { 35, 58, 10 }, { 40, 48, 5 }, { 40, 30, 5 } } :
                 new float[,] { { 48, -10, -5 }, { 55, 20, 15 }, { 55, 20, 20 }, { 45, 20, 10 }, { 10, 35, 20 } };
-            float[,] pressFlexion = { { 37, 83, 22 }, { 48, 78, 18 } };
+            float[,] clipFlexion = { { 12, 48, 30 }, { 16, 50, 27 }, { 19, 52, 25 }, { 19, 47, 24 } };
+            float[,] pressFlexion = { { 76, 80, 22 }, { 48, 78, 18 } };
             for (int digit = 0; digit < 5; digit++)
                 for (int joint = 0; joint < 3; joint++)
                 {
@@ -498,6 +503,9 @@ namespace Shanhe.Prototype
                         if (digit == 0 && joint == 0)
                             open = Quaternion.AngleAxis(-12, frame * Vector3.forward) * open;
                         openRightFingers[digit * 3 + joint] = (bone, open);
+                        if (digit > 0)
+                            clipFingers[(digit - 1) * 3 + joint] = (bone,
+                                bone.localRotation * Quaternion.AngleAxis(clipFlexion[digit - 1, joint], localAxis));
                         if (digit == 1 || digit == 2)
                             pressFingers[(digit - 1) * 3 + joint] = (bone,
                                 bone.localRotation * Quaternion.AngleAxis(pressFlexion[digit - 1, joint], localAxis));
@@ -725,13 +733,81 @@ namespace Shanhe.Prototype
             if (rifleAction != null)
             {
                 float press = rifleAction.ThumbPressWeight;
+                if (firstPerson && rifleAction.ClipSupportWeight > 0)
+                    foreach (var finger in clipFingers)
+                        finger.bone.localRotation = Quaternion.Slerp(finger.bone.localRotation, finger.rotation,
+                            rifleAction.ClipSupportWeight);
                 if (firstPerson && press > 0)
                     foreach (var finger in pressFingers)
                         finger.bone.localRotation = Quaternion.Slerp(finger.bone.localRotation, finger.rotation, press);
+                if (firstPerson && rifleAction.VisibleStackEdge is Vector3 side && rifleAction.ClipSideWeight > 0)
+                    for (int digit = 1; digit < rightFingerRoots.Length; digit++)
+                        KeepLoadingDigitOutside(digit, clipFingers[(digit - 1) * 3 + 2].bone, side,
+                            rifleAction.ClipSide, rifleAction.ClipUp, 68 * Mathf.Min(1, rifleAction.ClipSideWeight * 2));
                 float thumbWeight = Mathf.Max(press, rifleAction.ClipGripWeight);
                 if (thumbWeight > 0)
+                {
                     PoseLoadingThumb(rifleAction.LoadingThumbTarget, thumbWeight);
+                    if (firstPerson && rifleAction.VisibleStackEdge is Vector3 top)
+                        KeepLoadingDigitOutside(0, operatingThumb[2], top, rifleAction.ClipUp, rifleAction.ClipSide, 42);
+                }
             }
+        }
+
+        private void CacheLoadingDigitSkin()
+        {
+            var skin = Array.Find(GetComponentsInChildren<SkinnedMeshRenderer>(),
+                part => part.enabled && part.name == "Articulated hands");
+            if (skin == null) throw new InvalidOperationException("The viewmodel is missing its articulated hand mesh.");
+            Mesh mesh = skin.sharedMesh;
+            Matrix4x4[] toJoint = mesh.bindposes;
+            Transform[] bones = skin.bones;
+            Vector3[] vertices = mesh.vertices;
+            BoneWeight[] weights = mesh.boneWeights;
+            loadingDigitSkin = new List<(Transform joint, Vector3 bindPoint)>[5];
+            for (int digit = 0; digit < loadingDigitSkin.Length; digit++)
+            {
+                var samples = new List<(Transform, Vector3)>();
+                for (int i = 0; i < vertices.Length; i++)
+                {
+                    int bone = weights[i].boneIndex0;
+                    if (digit == 0 ? bones[bone] == operatingThumb[2] : bones[bone].IsChildOf(rightFingerRoots[digit]))
+                        samples.Add((bones[bone], toJoint[bone].MultiplyPoint3x4(vertices[i])));
+                }
+                if (samples.Count == 0) throw new InvalidOperationException($"The loading hand has no skin on digit {digit}.");
+                loadingDigitSkin[digit] = samples;
+            }
+        }
+
+        private void KeepLoadingDigitOutside(int digit, Transform tip, Vector3 edge, Vector3 outside,
+            Vector3 fallbackAxis, float limit)
+        {
+            Transform root = rightFingerRoots[digit];
+            Vector3 pivot = root.position;
+            Vector3 axis = Vector3.Cross(tip.position - pivot, outside).normalized;
+            if (axis == Vector3.zero) axis = fallbackAxis;
+            digitOffsets.Clear();
+            foreach (var (joint, point) in loadingDigitSkin[digit])
+                digitOffsets.Add(joint.TransformPoint(point) - pivot);
+            float pivotClearance = Vector3.Dot(pivot - edge, outside);
+            float Clearance(float angle)
+            {
+                Quaternion rotation = Quaternion.AngleAxis(angle, axis);
+                float lowest = float.PositiveInfinity;
+                foreach (Vector3 offset in digitOffsets)
+                    lowest = Mathf.Min(lowest, Vector3.Dot(rotation * offset, outside));
+                return pivotClearance + lowest;
+            }
+
+            if (Clearance(0) >= 0) return;
+            float low = 0, high = limit;
+            for (int i = 0; i < 7; i++)
+            {
+                float mid = (low + high) * 0.5f;
+                if (Clearance(mid) < 0) low = mid;
+                else high = mid;
+            }
+            root.rotation = Quaternion.AngleAxis(high, axis) * root.rotation;
         }
 
         private void PoseLoadingThumb(Vector3 target, float weight)
@@ -740,11 +816,12 @@ namespace Shanhe.Prototype
             Quaternion middle = operatingThumb[1].localRotation;
             Quaternion distal = operatingThumb[2].localRotation;
             float middleFlex = 0, distalFlex = 0;
+            float padLength = firstPerson ? 0.024f : 0.014f;
             for (int iteration = 0; iteration < 5; iteration++)
                 for (int index = 2; index >= 0; index--)
                 {
                     Transform joint = operatingThumb[index];
-                    Vector3 tip = operatingThumb[2].position + operatingThumb[2].TransformDirection(Vector3.left) * 0.014f;
+                    Vector3 tip = operatingThumb[2].position + operatingThumb[2].TransformDirection(Vector3.left) * padLength;
                     Vector3 from = tip - joint.position, to = target - joint.position;
                     if (index == 0)
                     {
