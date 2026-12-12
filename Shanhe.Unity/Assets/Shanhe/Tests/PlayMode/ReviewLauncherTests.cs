@@ -2464,9 +2464,9 @@ public sealed class ReviewLauncherTests
         Assert.That(clipBody, Is.Not.Null);
         Bounds clipBounds = clipBody.sharedMesh.bounds;
         Vector3 size = clipBounds.extents;
-        Vector2 ClipScreenEdges()
+        float ClipScreenTop()
         {
-            float left = float.PositiveInfinity, top = float.NegativeInfinity;
+            float top = float.NegativeInfinity;
             for (int corner = 0; corner < 8; corner++)
             {
                 Vector3 point = clipBody.transform.TransformPoint(clipBounds.center + new Vector3(
@@ -2475,12 +2475,11 @@ public sealed class ReviewLauncherTests
                     (corner & 4) == 0 ? -size.z : size.z));
                 Vector3 screenPoint = reloadView.WorldToViewportPoint(point);
                 Assert.That(screenPoint.z, Is.GreaterThan(reloadView.nearClipPlane));
-                left = Mathf.Min(left, screenPoint.x);
                 top = Mathf.Max(top, screenPoint.y);
             }
-            return new Vector2(left, top);
+            return top;
         }
-        float seatedClipTop = ClipScreenEdges().y;
+        float seatedClipTop = ClipScreenTop();
         float pressedKnuckleHeight = reloadView.WorldToViewportPoint(loadingKnuckle.position).y;
         Assert.That(duration, Is.EqualTo(3.8f).Within(0.001f));
         for (int step = 1; step <= 20; step++)
@@ -2492,14 +2491,20 @@ public sealed class ReviewLauncherTests
             Assert.That(Vector3.Distance(arms.LeftHand.position, arms.LeftGrip), Is.LessThan(0.035f));
             Assert.That(player.State.Weapon.Rounds, Is.Zero);
             if (step <= 10)
-                Assert.That(ClipScreenEdges().y, Is.LessThan(seatedClipTop + 0.02f),
+                Assert.That(ClipScreenTop(), Is.LessThan(seatedClipTop + 0.02f),
                     $"The empty clip must not rise back into view during the low withdrawal (step {step}).");
+            if (step == 8)
+            {
+                float knuckleHeight = reloadView.WorldToViewportPoint(loadingKnuckle.position).y;
+                Assert.That(ClipScreenTop(), Is.LessThan(knuckleHeight - 0.045f),
+                    "The clip should tuck below the hand before the fingers open, not linger against the palm.");
+            }
             if (step == 9)
             {
                 Assert.That(action.LoadingClipVisible, Is.True);
                 Assert.That(clip.localPosition.x, Is.GreaterThan(0.08f),
                     "The emptied clip must leave promptly after the thumb press.");
-                Assert.That(ClipScreenEdges().y, Is.LessThan(seatedClipTop - 0.06f));
+                Assert.That(ClipScreenTop(), Is.LessThan(seatedClipTop - 0.06f));
                 Assert.That(reloadView.WorldToViewportPoint(loadingKnuckle.position).y,
                     Is.LessThan(pressedKnuckleHeight - 0.03f),
                     "The actual hand should follow the clip down before reaching for the bolt.");
@@ -2508,15 +2513,12 @@ public sealed class ReviewLauncherTests
                 yield return null;
                 PrototypeSmokeTests.SaveRifleView("reused-first-person-clip-withdraw");
             }
-            if (step == 16)
+            if (step >= 11 && step <= 16)
             {
                 Assert.That(action.LoadingClipVisible, Is.True,
                     "The emptied clip should travel out of view instead of disappearing against the fingers.");
-                const float wideAspect = 21f / 9;
-                Vector2 edges = ClipScreenEdges();
-                float wideRightEdge = 0.5f + 0.5f * Mathf.Max(1, wideAspect / reloadView.aspect);
-                Assert.That(edges.x > wideRightEdge || edges.y < 0, Is.True,
-                    $"The empty clip must clear even the widescreen view before hiding (left {edges.x:F3}, top {edges.y:F3}).");
+                Assert.That(ClipScreenTop(), Is.LessThan(0),
+                    $"The emptied clip must clear the bottom edge even on a wide screen and stay out (step {step}).");
             }
             if (step == 17)
             {

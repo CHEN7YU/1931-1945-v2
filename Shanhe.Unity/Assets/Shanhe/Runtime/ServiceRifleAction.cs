@@ -240,8 +240,11 @@ namespace Shanhe.Prototype
                     // Offset the hand alone; shifting the clip by the same amount would retain the overlap.
                     OperatingPalm += loadingClip.right * (0.014f * ClipSideWeight);
                     float drop = Ramp(FirstPersonClipLetGo, FirstPersonClipOffscreen, t);
-                    // Turn the empty clip down as it moves away from the receiver, not up toward the camera.
-                    loadingClip.localRotation *= Quaternion.Euler(12 * dip, -20 * dip, -42 * dip);
+                    // Start clearing sideways before turning the empty clip past the fingers.
+                    float turn = Ramp(0.70f, 0.735f, t);
+                    float tuck = Ramp(0.695f, withdrawn, t);
+                    loadingClip.localRotation *= Quaternion.Euler(57 * turn, 46 * turn, -12 * turn);
+                    loadingClip.localPosition += new Vector3(-0.024f, -0.18f, 0.025f) * tuck;
                     float handDip = dip * (1 - drop);
                     OperatingRotation *= Quaternion.Euler(8 * handDip, -14 * handDip, -28 * handDip);
                     // Clear the overlay before hiding the prop, rather than removing it in the palm.

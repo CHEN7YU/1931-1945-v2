@@ -90,8 +90,8 @@ outside of the stack, and the skinned thumb stays above its top edge as it
 presses. The exposed rounds tip slightly in sequence under pressure before
 settling back into alignment. The close-up hand material adds palm creases and
 soft skin highlights without changing the world soldier's material. After the
-press, the hand follows the empty clip sideways and down without raising it
-again. The clip travels out of view as the fingers open, then the hand arcs
+press, the hand sweeps sideways and the empty clip turns and drops behind the
+receiver. It clears the bottom of the view as the fingers open, then the hand arcs
 around the bolt knob on its way back to the grip. Rounded satin steel
 shoulders carry the highlight along the receiver; brighter brass and a lightly
 burnished walnut finish help separate the mechanism and clip from wood and
