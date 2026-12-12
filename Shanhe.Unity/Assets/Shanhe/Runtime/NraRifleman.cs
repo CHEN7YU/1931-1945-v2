@@ -29,6 +29,7 @@ namespace Shanhe.Prototype
         private readonly Transform[] operatingThumb = new Transform[3];
         private readonly Transform[] rightFingerRoots = new Transform[5];
         private readonly (Transform bone, Quaternion rotation)[] openRightFingers = new (Transform, Quaternion)[15];
+        private readonly (Transform bone, Quaternion rotation)[] pressFingers = new (Transform, Quaternion)[6];
         private Vector3 rightPalmAnchor;
         private Quaternion rightGripFrame, leftGripFrame;
         private Vector3 rightElbowHint, leftElbowHint;
@@ -475,6 +476,7 @@ namespace Shanhe.Prototype
             float[,] flexion = side == "R" ? new float[,] { { 5.5f, 10, -8.5f }, { 2, 5, 4 },
                 { 35, 58, 10 }, { 40, 48, 5 }, { 40, 30, 5 } } :
                 new float[,] { { 48, -10, -5 }, { 55, 20, 15 }, { 55, 20, 20 }, { 45, 20, 10 }, { 10, 35, 20 } };
+            float[,] pressFlexion = { { 37, 83, 22 }, { 48, 78, 18 } };
             for (int digit = 0; digit < 5; digit++)
                 for (int joint = 0; joint < 3; joint++)
                 {
@@ -496,6 +498,9 @@ namespace Shanhe.Prototype
                         if (digit == 0 && joint == 0)
                             open = Quaternion.AngleAxis(-12, frame * Vector3.forward) * open;
                         openRightFingers[digit * 3 + joint] = (bone, open);
+                        if (digit == 1 || digit == 2)
+                            pressFingers[(digit - 1) * 3 + joint] = (bone,
+                                bone.localRotation * Quaternion.AngleAxis(pressFlexion[digit - 1, joint], localAxis));
                     }
                     if (side == "R" && joint == 0)
                     {
@@ -618,8 +623,11 @@ namespace Shanhe.Prototype
             Quaternion operatingHandFrame = rifleAction != null ? rifleAction.OperatingRotation * carryHandFrame :
                 Rifle.rotation * handFrame;
             if (firstPerson && rifleAction != null && rifleAction.ThumbPressWeight > 0)
-                operatingHandFrame = Quaternion.AngleAxis(68 * rifleAction.ThumbPressWeight,
-                    operatingHandFrame * rightGripFrame * Vector3.forward) * operatingHandFrame;
+            {
+                float press = rifleAction.ThumbPressWeight;
+                operatingHandFrame = Quaternion.AngleAxis(-8 * press, Rifle.right) *
+                    Quaternion.AngleAxis(100 * press, operatingHandFrame * rightGripFrame * Vector3.forward) * operatingHandFrame;
+            }
             if (operating > 0)
                 RightGrip = Vector3.Lerp(RightGrip,
                     rifleAction.OperatingPalm - operatingHandFrame * rightPalmAnchor, operating);
@@ -714,8 +722,16 @@ namespace Shanhe.Prototype
                 foreach (var finger in openRightFingers)
                     finger.bone.localRotation = Quaternion.Slerp(finger.bone.localRotation, finger.rotation,
                         rifleAction.OpenHandWeight);
-            if (rifleAction != null && rifleAction.ThumbPressWeight > 0)
-                PoseLoadingThumb(rifleAction.LoadingThumbTarget, rifleAction.ThumbPressWeight);
+            if (rifleAction != null)
+            {
+                float press = rifleAction.ThumbPressWeight;
+                if (firstPerson && press > 0)
+                    foreach (var finger in pressFingers)
+                        finger.bone.localRotation = Quaternion.Slerp(finger.bone.localRotation, finger.rotation, press);
+                float thumbWeight = Mathf.Max(press, rifleAction.ClipGripWeight);
+                if (thumbWeight > 0)
+                    PoseLoadingThumb(rifleAction.LoadingThumbTarget, thumbWeight);
+            }
         }
 
         private void PoseLoadingThumb(Vector3 target, float weight)

@@ -2288,6 +2288,8 @@ public sealed class ReviewLauncherTests
         Assert.That(player.State.Weapon.Rounds, Is.EqualTo(4), "Visual cycling must not add ammunition.");
         Assert.That(player.State.Weapon.RequestReload(), Is.EqualTo(WeaponResult.Accepted));
         float duration = player.State.Weapon.ReloadDuration;
+        Camera reloadView = Camera.main.transform.Find("First person viewmodel camera").GetComponent<Camera>();
+        Transform clip = arms.Rifle.Find("Visible rifle loading clip");
         for (int step = 0; step < 56; step++)
         {
             player.State.Weapon.Tick(duration * 0.01f);
@@ -2296,6 +2298,7 @@ public sealed class ReviewLauncherTests
             Assert.That(Vector3.Distance(arms.RightHand.position, arms.RightGrip), Is.LessThan(0.035f),
                 $"The operating wrist must remain reachable through loading phase {step + 1}%.");
             Assert.That(Vector3.Distance(arms.LeftHand.position, arms.LeftGrip), Is.LessThan(0.035f));
+            if (step == 29) AssertClipStartsBelowView(clip, reloadView);
         }
         player.StepVisuals(0);
         foreach (Renderer renderer in player.RefinedVisual.GetComponentsInChildren<Renderer>(true))
@@ -2303,7 +2306,6 @@ public sealed class ReviewLauncherTests
                 "Initially inactive loading accessories must not leak the hidden third-person body into first-person play.");
         Assert.That(action.LoadingClipVisible, Is.True);
         Assert.That(action.BoltRetraction, Is.GreaterThan(0.09f));
-        Camera reloadView = Camera.main.transform.Find("First person viewmodel camera").GetComponent<Camera>();
         Vector3 thumbContact = reloadView.WorldToViewportPoint(action.LoadingThumbTarget);
         Assert.That(thumbContact.x, Is.InRange(0.40f, 0.74f));
         Assert.That(thumbContact.y, Is.InRange(0.20f, 0.65f));
@@ -2339,7 +2341,6 @@ public sealed class ReviewLauncherTests
         }
         Assert.That(player.State.Weapon.IsReloading, Is.True, "An empty rifle already queues its existing automatic reload.");
         duration = player.State.Weapon.ReloadDuration;
-        Transform clip = arms.Rifle.Find("Visible rifle loading clip");
         Transform loadingKnuckle = arms.Animator.GetBoneTransform(HumanBodyBones.RightMiddleProximal);
         Vector3 lastKnuckle = default;
         for (int step = 1; step <= 38; step++)
@@ -2350,6 +2351,14 @@ public sealed class ReviewLauncherTests
             if (step > 1)
                 Assert.That(Vector3.Distance(knuckle, lastKnuckle), Is.LessThan(0.08f),
                     $"The hand must not jump between the bolt, receiver and clip (reload {step}%).");
+            if (step >= 24)
+            {
+                Vector3 grip = reloadView.WorldToViewportPoint(loadingKnuckle.position);
+                Assert.That(grip.z, Is.GreaterThan(reloadView.nearClipPlane));
+                Assert.That(grip.x, Is.InRange(0.05f, 0.95f), $"Grip left the picture at {step}%.");
+                Assert.That(grip.y, Is.InRange(0.06f, 0.94f), $"Grip left the picture at {step}%.");
+            }
+            if (step == 30) AssertClipStartsBelowView(clip, reloadView);
             if (step == 22)
             {
                 Assert.That(action.LoadingClipVisible, Is.False);
@@ -2451,6 +2460,11 @@ public sealed class ReviewLauncherTests
         }
         finally { UnityEngine.Object.Destroy(posedHand); }
         Transform reloadBolt = arms.Rifle.Find("Moving service rifle bolt");
+        MeshFilter clipBody = clip.Find("Batched Loading clip spring steel")?.GetComponent<MeshFilter>();
+        Assert.That(clipBody, Is.Not.Null);
+        Bounds clipBounds = clipBody.sharedMesh.bounds;
+        Vector3 size = clipBounds.extents;
+        Assert.That(duration, Is.EqualTo(3.8f).Within(0.001f));
         for (int step = 1; step <= 20; step++)
         {
             player.State.Weapon.Tick(player.State.Weapon.ReloadDuration * 0.01f);
@@ -2469,6 +2483,27 @@ public sealed class ReviewLauncherTests
                 yield return null;
                 PrototypeSmokeTests.SaveRifleView("reused-first-person-clip-withdraw");
             }
+            if (step == 16)
+            {
+                Assert.That(action.LoadingClipVisible, Is.True,
+                    "The emptied clip should travel out of view instead of disappearing against the fingers.");
+                const float wideAspect = 21f / 9;
+                float leftEdge = float.PositiveInfinity, topEdge = float.NegativeInfinity;
+                for (int corner = 0; corner < 8; corner++)
+                {
+                    Vector3 point = clipBody.transform.TransformPoint(clipBounds.center + new Vector3(
+                        (corner & 1) == 0 ? -size.x : size.x,
+                        (corner & 2) == 0 ? -size.y : size.y,
+                        (corner & 4) == 0 ? -size.z : size.z));
+                    Vector3 screenPoint = reloadView.WorldToViewportPoint(point);
+                    Assert.That(screenPoint.z, Is.GreaterThan(reloadView.nearClipPlane));
+                    leftEdge = Mathf.Min(leftEdge, screenPoint.x);
+                    topEdge = Mathf.Max(topEdge, screenPoint.y);
+                }
+                float wideRightEdge = 0.5f + 0.5f * Mathf.Max(1, wideAspect / reloadView.aspect);
+                Assert.That(leftEdge > wideRightEdge || topEdge < 0, Is.True,
+                    $"The empty clip must clear even the widescreen view before hiding (left {leftEdge:F3}, top {topEdge:F3}).");
+            }
             if (step == 17)
             {
                 Assert.That(action.LoadingClipVisible, Is.False);
@@ -2479,6 +2514,7 @@ public sealed class ReviewLauncherTests
             }
         }
         Assert.That(action.LoadingClipVisible, Is.False);
+        SphereCollider knob = reloadBolt.Find("Bolt knob").GetComponent<SphereCollider>();
         Transform[] indexJoints =
         {
             arms.Animator.GetBoneTransform(HumanBodyBones.RightIndexProximal),
@@ -2498,6 +2534,8 @@ public sealed class ReviewLauncherTests
             player.State.Weapon.Tick(step == returnFrames - 1 ? player.State.Weapon.ReloadRemaining : returnStep);
             world.AimRifle(false);
             RecordWrists("return to grip " + step);
+            if (action.ReloadProgress >= 0.88f && action.ReloadProgress <= 0.90f)
+                AssertReloadPalmClearsKnob(handSkin, arms.RightHand, knob);
             Assert.That(Quaternion.Angle(previousRifleRotation, arms.Rifle.localRotation), Is.LessThan(8),
                 "Completing a reload must not teleport the rifle back to the ready orientation.");
             Assert.That(Vector3.Distance(previousRiflePosition, arms.Rifle.localPosition), Is.LessThan(0.025f),
@@ -2585,6 +2623,46 @@ public sealed class ReviewLauncherTests
         Assert.That(greatestRightWrist, Is.LessThan(55),
             "First-person wrist flexion must be natural throughout ready, bolt, pickup, pressing and extraction.");
         Assert.That(greatestLeftWrist, Is.LessThan(55), "The support wrist must not fold back through the forearm.");
+    }
+
+    private static void AssertClipStartsBelowView(Transform clip, Camera view)
+    {
+        Assert.That(clip.gameObject.activeInHierarchy, Is.True);
+        float top = float.NegativeInfinity;
+        foreach (MeshFilter filter in clip.GetComponentsInChildren<MeshFilter>())
+        {
+            if (!filter.GetComponent<Renderer>().enabled) continue;
+            foreach (Vector3 vertex in filter.sharedMesh.vertices)
+            {
+                Vector3 screenPoint = view.WorldToViewportPoint(filter.transform.TransformPoint(vertex));
+                if (screenPoint.z > view.nearClipPlane) top = Mathf.Max(top, screenPoint.y);
+            }
+        }
+        Assert.That(top, Is.GreaterThan(float.NegativeInfinity).And.LessThan(0),
+            "The rendered clip must start below the viewport, not appear suddenly inside it.");
+    }
+
+    private static void AssertReloadPalmClearsKnob(SkinnedMeshRenderer skin, Transform hand, SphereCollider knob)
+    {
+        int palm = Array.IndexOf(skin.bones, hand);
+        Assert.That(palm, Is.GreaterThanOrEqualTo(0));
+        var posed = new Mesh();
+        try
+        {
+            skin.BakeMesh(posed);
+            Vector3[] vertices = posed.vertices;
+            BoneWeight[] weights = skin.sharedMesh.boneWeights;
+            float nearest = float.PositiveInfinity;
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                if (weights[i].boneIndex0 != palm || weights[i].weight0 < 0.5f) continue;
+                Vector3 point = knob.transform.InverseTransformPoint(skin.transform.TransformPoint(vertices[i]));
+                nearest = Mathf.Min(nearest, Vector3.Distance(point, knob.center));
+            }
+            Assert.That(nearest, Is.InRange(knob.radius * 0.95f, float.MaxValue),
+                "The knob must not visibly intersect the palm as the hand reaches around it.");
+        }
+        finally { UnityEngine.Object.Destroy(posed); }
     }
 
     private static void SaveRifleAudio(string name, List<(float time, AudioClip clip, float gain)> cues, float duration)

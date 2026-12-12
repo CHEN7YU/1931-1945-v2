@@ -14,9 +14,11 @@ namespace Shanhe.Prototype
         internal const float FirstPersonClipSeat = 0.48f;
         internal const float FirstPersonClipPress = 0.55f;
         internal const float FirstPersonClipWithdraw = 0.69f;
+        private const float FirstPersonClipEntry = 0.29f;
         private const float FirstPersonClipReveal = 0.32f;
         private const float FirstPersonClipFeedEnd = 0.68f;
-        private const float FirstPersonClipHidden = 0.77f;
+        private const float FirstPersonClipLetGo = 0.75f;
+        private const float FirstPersonClipOffscreen = 0.815f;
         private const float BoltHandReleasePhase = 0.87f;
         private const float BoltHandRegripSeconds = 0.155f;
         private const float BoltHandSettleSeconds = 0.265f;
@@ -50,6 +52,7 @@ namespace Shanhe.Prototype
         public float BoltRetraction { get; private set; }
         public Vector3 LoadingThumbTarget { get; private set; }
         public float ThumbPressWeight { get; private set; }
+        internal float ClipGripWeight { get; private set; }
 
         public void Initialize(Transform movingBolt, Vector3 knobCenter, Transform clip, Transform[] rounds, Renderer flash,
             bool firstPersonViewmodel, ParticleSystem smoke)
@@ -108,7 +111,8 @@ namespace Shanhe.Prototype
                 Ramp(0.48f, 0.72f, ReloadProgress);
             float feedTravel = feed * ((missing - 1) * 0.012f + 0.022f);
             float feedHeight = Mathf.Max(0.025f, clipSeat.y + (missing - 1) * 0.012f - feedTravel);
-            LoadingThumbTarget = transform.TransformPoint(new Vector3(clipSeat.x, feedHeight + 0.006f, clipSeat.z - 0.024f));
+            float thumbDepth = firstPersonViewmodel ? 0.006f : 0.024f;
+            LoadingThumbTarget = transform.TransformPoint(new Vector3(clipSeat.x, feedHeight + 0.006f, clipSeat.z - thumbDepth));
             ThumbPressWeight = firstPersonViewmodel ?
                 Ramp(0.49f, FirstPersonClipPress, ReloadProgress) * (1 - Ramp(0.66f, 0.72f, ReloadProgress)) :
                 Ramp(0.43f, 0.49f, ReloadProgress) * (1 - Ramp(0.71f, 0.78f, ReloadProgress));
@@ -121,6 +125,7 @@ namespace Shanhe.Prototype
             }
             ApplyBoltPose(lift, pull);
             OpenHandWeight = 0;
+            ClipGripWeight = 0;
             if (firstPersonViewmodel && !state.IsReloading)
             {
                 // Regrip promptly while the remaining wrist motion eases past the cycle boundary.
@@ -144,17 +149,18 @@ namespace Shanhe.Prototype
             float reveal = firstPersonViewmodel ? FirstPersonClipReveal : 0.34f;
             float seat = firstPersonViewmodel ? FirstPersonClipSeat : 0.44f;
             float withdraw = firstPersonViewmodel ? FirstPersonClipWithdraw : 0.73f;
-            float withdrawn = firstPersonViewmodel ? 0.75f : 0.78f;
+            float withdrawn = firstPersonViewmodel ? FirstPersonClipLetGo : 0.78f;
             loadingClip.localPosition = clipSeat;
             loadingClip.localRotation = Quaternion.identity;
             if (state.IsReloading)
             {
                 float t = ReloadProgress;
                 float present = firstPersonViewmodel ? Ramp(reveal, 0.395f, t) * (1 - Ramp(0.40f, seat, t)) : 0;
+                float gather = firstPersonViewmodel ? Ramp(0.235f, 0.308f, t) * (1 - Ramp(0.322f, 0.39f, t)) : 0;
                 float extracting = Ramp(withdraw, withdrawn, t);
                 Vector3 withdrawal = new Vector3(0.1f, 0.1f, 0) * extracting;
                 Vector3 pickup = transform.TransformPoint(firstPersonViewmodel
-                    ? new Vector3(0.16f, -0.21f, -0.26f) : new Vector3(0.18f, -0.3f, -0.3f));
+                    ? new Vector3(0.156f, 0.008f, -0.169f) : new Vector3(0.18f, -0.3f, -0.3f));
                 Vector3 gripOffset = new Vector3(0.04f, 0.022f, 0);
                 Vector3 feedPalm = transform.TransformPoint(new Vector3(clipSeat.x + gripOffset.x,
                     feedHeight + gripOffset.y, clipSeat.z) + withdrawal);
@@ -165,7 +171,7 @@ namespace Shanhe.Prototype
                 float sweepOver = sweep * (1 - reach) * (1 - loading);
                 if (firstPersonViewmodel)
                 {
-                    feedPalm += transform.TransformVector(new Vector3(-0.027f, 0.012f, 0.020f) * ThumbPressWeight);
+                    feedPalm += transform.TransformVector(new Vector3(-0.024f, 0.019f, 0.045f) * ThumbPressWeight);
                     // Let the thumb follow the rounds without dragging the palm through the seated clip.
                     feedPalm += transform.TransformVector(new Vector3(0, 0.012f, 0.021f) * feed * (1 - extracting));
                     OperatingPalm = Vector3.Lerp(OperatingPalm,
@@ -176,7 +182,7 @@ namespace Shanhe.Prototype
                     transform.TransformVector(new Vector3(0.035f, 0.069f, -0.015f) * present);
                 OperatingRotation = Quaternion.Slerp(bolt.rotation, transform.rotation,
                     Mathf.Max(Mathf.Max(reach, loading), sweepOver));
-                Quaternion showClip = Quaternion.Euler(0, -22 * present, -12 * present);
+                Quaternion showClip = Quaternion.Euler(12 * gather, 32 * gather - 22 * present, 32 * gather - 12 * present);
                 OperatingRotation *= showClip;
                 loadingClip.localRotation = showClip;
                 loadingClip.localPosition = t < seat ?
@@ -185,15 +191,33 @@ namespace Shanhe.Prototype
                     clipSeat + withdrawal;
                 if (firstPersonViewmodel)
                 {
-                    float reachOver = Ramp(FirstPersonClipHidden, 0.82f, t) * (1 - Ramp(0.83f, 0.92f, t));
-                    OperatingPalm += transform.TransformVector(new Vector3(-0.042f, 0.081f, 0.108f) * reachOver);
+                    if (t < seat)
+                    {
+                        // Bring the clip into the turned hand from below the overlay, without taking the wrist out of frame.
+                        float tucked = 1 - Ramp(0.297f, 0.352f, t);
+                        loadingClip.localPosition += new Vector3(0.003f, -0.145f, -0.004f) * tucked;
+                        ClipGripWeight = Ramp(0.315f, 0.359f, t) * (1 - Ramp(0.445f, seat, t));
+                        if (ClipGripWeight > 0)
+                            LoadingThumbTarget = loadingClip.TransformPoint(new Vector3(0.005f,
+                                (missing - 1) * 0.012f + 0.007f, -0.018f));
+                    }
+                    float drop = Ramp(FirstPersonClipLetGo, FirstPersonClipOffscreen, t);
+                    // Clear the overlay before hiding the prop, rather than removing it in the palm.
+                    loadingClip.localPosition += new Vector3(0.50f, -0.64f, -0.12f) * drop;
+                    loadingClip.localRotation *= Quaternion.Euler(36 * drop, -28 * drop, -55 * drop);
+                    float reachOver = Ramp(0.77f, 0.82f, t) * (1 - Ramp(0.83f, 0.92f, t));
+                    float clearKnob = Ramp(0.843f, 0.873f, t) * (1 - Ramp(0.905f, 0.965f, t));
+                    OperatingPalm += transform.TransformVector(new Vector3(-0.042f, 0.081f, 0.108f) * reachOver +
+                        new Vector3(0.042f, 0.013f, -0.004f) * clearKnob);
                     OperatingRotation *= Quaternion.Euler(-36 * sweepOver - 23 * reachOver,
                         -12 * sweepOver - 10 * reachOver, -15 * reachOver);
-                    OpenHandWeight = 0.45f * sweepOver + 0.29f * ThumbPressWeight + 0.65f * reachOver;
+                    float release = Ramp(0.738f, 0.766f, t) * (1 - Ramp(0.77f, 0.81f, t));
+                    OpenHandWeight = 0.45f * sweepOver + 0.29f * ThumbPressWeight + 0.65f * reachOver + 0.34f * release;
                 }
             }
-            loadingClip.gameObject.SetActive(state.IsReloading && ReloadProgress >= reveal &&
-                ReloadProgress < (firstPersonViewmodel ? FirstPersonClipHidden : 0.79f));
+            float clipEntry = firstPersonViewmodel ? FirstPersonClipEntry : reveal;
+            loadingClip.gameObject.SetActive(state.IsReloading && ReloadProgress >= clipEntry &&
+                ReloadProgress < (firstPersonViewmodel ? FirstPersonClipOffscreen : 0.79f));
             for (int i = 0; i < cartridges.Length; i++)
             {
                 float height = i * 0.012f - feedTravel;

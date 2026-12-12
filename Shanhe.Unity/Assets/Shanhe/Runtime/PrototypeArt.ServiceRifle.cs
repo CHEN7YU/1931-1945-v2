@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -265,13 +266,22 @@ namespace Shanhe.Prototype
                     new Vector3(fullerViewmodel ? 0.014f : 0.009f, 0.064f, 0.005f), steel, false, bevel: 0.001f);
                 if (fullerViewmodel)
                     foreach (int side in new[] { -1, 1 })
+                    {
                         StreetBlock("Folded loading clip edge", new Vector3(side * 0.0065f, 0.024f, -0.028f),
                             new Vector3(0.003f, 0.064f, 0.014f), steel, false, bevel: 0.001f);
+                        StreetBlock("Dark loading clip strip", new Vector3(side * 0.0068f, 0.0245f, 0.0075f),
+                            new Vector3(0.0028f, 0.061f, 0.004f), steel, false, bevel: 0.0004f);
+                        StreetBlock("Loading clip strip foot", new Vector3(side * 0.0068f, -0.004f, -0.008f),
+                            new Vector3(0.0028f, 0.003f, 0.035f), steel, false, bevel: 0.0004f);
+                    }
                 Combine(geometry);
                 if (!fullerViewmodel) serviceClipModel = CaptureModel(geometry);
             }
             Transform clip = geometry;
             ModelPart[] cartridgeModel = fullerViewmodel ? null : serviceCartridgeModel;
+            Shader closeupMetal = fullerViewmodel ? Resources.Load<Shader>("FirstPersonCartridgeMetal") : null;
+            if (fullerViewmodel && closeupMetal == null)
+                throw new InvalidOperationException("The first-person cartridge metal shader is missing.");
             cartridges = new Transform[5];
             for (int i = 0; i < cartridges.Length; i++)
             {
@@ -281,20 +291,27 @@ namespace Shanhe.Prototype
                 else
                 {
                     Material brass = fullerViewmodel
-                        ? Solid("Rifle cartridge brass", new Color(0.69f, 0.47f, 0.19f), 0.45f, 0.56f)
+                        ? Solid("Rifle cartridge brass", new Color(0.79f, 0.57f, 0.28f), 0.51f, 0.73f)
                         : Solid("Rifle cartridge brass", new Color(0.43f, 0.29f, 0.12f), 0.8f, 0.38f);
-                    Material copper = Solid("Rifle bullet jacket", new Color(0.36f, 0.17f, 0.08f), 0.8f, 0.32f);
+                    Material copper = fullerViewmodel
+                        ? Solid("Rifle bullet jacket", new Color(0.43f, 0.23f, 0.12f), 0.72f, 0.52f)
+                        : Solid("Rifle bullet jacket", new Color(0.36f, 0.17f, 0.08f), 0.8f, 0.32f);
+                    if (fullerViewmodel)
+                    {
+                        brass.shader = copper.shader = closeupMetal;
+                        copper.SetFloat("_CloseupReflection", 0.42f);
+                    }
                     RifleProfile("Formed brass cartridge", brass, new[]
                     {
                         (-0.032f, 0f, 0.006f, 0.006f), (-0.029f, 0f, 0.0057f, 0.0057f),
                         (0.017f, 0f, 0.0053f, 0.0053f), (0.024f, 0f, 0.004f, 0.004f),
                         (0.03f, 0f, 0.004f, 0.004f)
-                    }, 24, 12);
+                    }, rows: 24, sides: fullerViewmodel ? 24 : 12, seamUnderneath: fullerViewmodel);
                     RifleProfile("Pointed copper jacket", copper, new[]
                     {
                         (0.028f, 0f, 0.0039f, 0.0039f), (0.04f, 0f, 0.0032f, 0.0032f),
                         (0.052f, 0f, 0.00015f, 0.00015f)
-                    }, 16, 12);
+                    }, rows: 16, sides: fullerViewmodel ? 24 : 12, seamUnderneath: fullerViewmodel);
                     Combine(geometry);
                     cartridgeModel = CaptureModel(geometry);
                 }
