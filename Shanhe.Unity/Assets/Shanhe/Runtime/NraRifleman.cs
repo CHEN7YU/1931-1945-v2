@@ -480,7 +480,7 @@ namespace Shanhe.Prototype
             float[,] flexion = side == "R" ? new float[,] { { 5.5f, 10, -8.5f }, { 2, 5, 4 },
                 { 35, 58, 10 }, { 40, 48, 5 }, { 40, 30, 5 } } :
                 new float[,] { { 48, -10, -5 }, { 55, 20, 15 }, { 55, 20, 20 }, { 45, 20, 10 }, { 10, 35, 20 } };
-            float[,] clipFlexion = { { 12, 48, 30 }, { 16, 50, 27 }, { 19, 52, 25 }, { 19, 47, 24 } };
+            float[,] clipFlexion = { { 14, 64, 55 }, { 18, 67, 49 }, { 21, 65, 36 }, { 21, 59, 31 } };
             float[,] pressFlexion = { { 76, 80, 22 }, { 48, 78, 18 } };
             for (int digit = 0; digit < 5; digit++)
                 for (int joint = 0; joint < 3; joint++)

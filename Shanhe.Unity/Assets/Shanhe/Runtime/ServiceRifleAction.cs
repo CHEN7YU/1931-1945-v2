@@ -184,7 +184,10 @@ namespace Shanhe.Prototype
                 float present = firstPersonViewmodel ? Ramp(reveal, 0.395f, t) * (1 - Ramp(0.40f, seat, t)) : 0;
                 float gather = firstPersonViewmodel ? Ramp(0.235f, 0.308f, t) * (1 - Ramp(0.322f, 0.39f, t)) : 0;
                 float extracting = Ramp(withdraw, withdrawn, t);
-                Vector3 withdrawal = new Vector3(0.1f, firstPersonViewmodel ? 0.04f : 0.1f, 0) * extracting;
+                float dip = firstPersonViewmodel ? Ramp(0.703f, withdrawn, t) : 0;
+                Vector3 withdrawal = firstPersonViewmodel
+                    ? new Vector3(0.115f * extracting, 0.006f * extracting - 0.068f * dip, -0.012f * dip)
+                    : new Vector3(0.1f, 0.1f, 0) * extracting;
                 Vector3 pickup = transform.TransformPoint(firstPersonViewmodel
                     ? new Vector3(0.156f, 0.008f, -0.169f) : new Vector3(0.18f, -0.3f, -0.3f));
                 Vector3 gripOffset = new Vector3(0.04f, 0.022f, 0);
@@ -200,6 +203,8 @@ namespace Shanhe.Prototype
                     feedPalm += transform.TransformVector(new Vector3(-0.024f, 0.019f, 0.045f) * ThumbPressWeight);
                     // Let the thumb follow the rounds without dragging the palm through the seated clip.
                     feedPalm += transform.TransformVector(new Vector3(0, 0.012f, 0.021f) * feed * (1 - extracting));
+                    float followThrough = Ramp(0.66f, withdraw, t) * (1 - Ramp(withdrawn, 0.82f, t));
+                    feedPalm += transform.TransformVector(new Vector3(0, -0.009f, 0.008f) * followThrough);
                     OperatingPalm = Vector3.Lerp(OperatingPalm,
                         transform.TransformPoint(new Vector3(0.026f, 0.101f, -0.048f)), sweep);
                 }
@@ -235,6 +240,10 @@ namespace Shanhe.Prototype
                     // Offset the hand alone; shifting the clip by the same amount would retain the overlap.
                     OperatingPalm += loadingClip.right * (0.014f * ClipSideWeight);
                     float drop = Ramp(FirstPersonClipLetGo, FirstPersonClipOffscreen, t);
+                    // Turn the empty clip down as it moves away from the receiver, not up toward the camera.
+                    loadingClip.localRotation *= Quaternion.Euler(12 * dip, -20 * dip, -42 * dip);
+                    float handDip = dip * (1 - drop);
+                    OperatingRotation *= Quaternion.Euler(8 * handDip, -14 * handDip, -28 * handDip);
                     // Clear the overlay before hiding the prop, rather than removing it in the palm.
                     loadingClip.localPosition += new Vector3(0.50f, -0.64f, -0.12f) * drop;
                     loadingClip.localRotation *= Quaternion.Euler(36 * drop, -28 * drop, -55 * drop);

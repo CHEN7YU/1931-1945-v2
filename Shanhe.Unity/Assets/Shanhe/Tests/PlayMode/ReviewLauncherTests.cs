@@ -2464,6 +2464,24 @@ public sealed class ReviewLauncherTests
         Assert.That(clipBody, Is.Not.Null);
         Bounds clipBounds = clipBody.sharedMesh.bounds;
         Vector3 size = clipBounds.extents;
+        Vector2 ClipScreenEdges()
+        {
+            float left = float.PositiveInfinity, top = float.NegativeInfinity;
+            for (int corner = 0; corner < 8; corner++)
+            {
+                Vector3 point = clipBody.transform.TransformPoint(clipBounds.center + new Vector3(
+                    (corner & 1) == 0 ? -size.x : size.x,
+                    (corner & 2) == 0 ? -size.y : size.y,
+                    (corner & 4) == 0 ? -size.z : size.z));
+                Vector3 screenPoint = reloadView.WorldToViewportPoint(point);
+                Assert.That(screenPoint.z, Is.GreaterThan(reloadView.nearClipPlane));
+                left = Mathf.Min(left, screenPoint.x);
+                top = Mathf.Max(top, screenPoint.y);
+            }
+            return new Vector2(left, top);
+        }
+        float seatedClipTop = ClipScreenEdges().y;
+        float pressedKnuckleHeight = reloadView.WorldToViewportPoint(loadingKnuckle.position).y;
         Assert.That(duration, Is.EqualTo(3.8f).Within(0.001f));
         for (int step = 1; step <= 20; step++)
         {
@@ -2473,11 +2491,18 @@ public sealed class ReviewLauncherTests
             Assert.That(Vector3.Distance(arms.RightHand.position, arms.RightGrip), Is.LessThan(0.02f));
             Assert.That(Vector3.Distance(arms.LeftHand.position, arms.LeftGrip), Is.LessThan(0.035f));
             Assert.That(player.State.Weapon.Rounds, Is.Zero);
+            if (step <= 10)
+                Assert.That(ClipScreenEdges().y, Is.LessThan(seatedClipTop + 0.02f),
+                    $"The empty clip must not rise back into view during the low withdrawal (step {step}).");
             if (step == 9)
             {
                 Assert.That(action.LoadingClipVisible, Is.True);
                 Assert.That(clip.localPosition.x, Is.GreaterThan(0.08f),
                     "The emptied clip must leave promptly after the thumb press.");
+                Assert.That(ClipScreenEdges().y, Is.LessThan(seatedClipTop - 0.06f));
+                Assert.That(reloadView.WorldToViewportPoint(loadingKnuckle.position).y,
+                    Is.LessThan(pressedKnuckleHeight - 0.03f),
+                    "The actual hand should follow the clip down before reaching for the bolt.");
                 Assert.That(topCartridge.gameObject.activeSelf, Is.False);
                 Assert.That(action.BoltRetraction, Is.GreaterThan(0.095f));
                 yield return null;
@@ -2488,21 +2513,10 @@ public sealed class ReviewLauncherTests
                 Assert.That(action.LoadingClipVisible, Is.True,
                     "The emptied clip should travel out of view instead of disappearing against the fingers.");
                 const float wideAspect = 21f / 9;
-                float leftEdge = float.PositiveInfinity, topEdge = float.NegativeInfinity;
-                for (int corner = 0; corner < 8; corner++)
-                {
-                    Vector3 point = clipBody.transform.TransformPoint(clipBounds.center + new Vector3(
-                        (corner & 1) == 0 ? -size.x : size.x,
-                        (corner & 2) == 0 ? -size.y : size.y,
-                        (corner & 4) == 0 ? -size.z : size.z));
-                    Vector3 screenPoint = reloadView.WorldToViewportPoint(point);
-                    Assert.That(screenPoint.z, Is.GreaterThan(reloadView.nearClipPlane));
-                    leftEdge = Mathf.Min(leftEdge, screenPoint.x);
-                    topEdge = Mathf.Max(topEdge, screenPoint.y);
-                }
+                Vector2 edges = ClipScreenEdges();
                 float wideRightEdge = 0.5f + 0.5f * Mathf.Max(1, wideAspect / reloadView.aspect);
-                Assert.That(leftEdge > wideRightEdge || topEdge < 0, Is.True,
-                    $"The empty clip must clear even the widescreen view before hiding (left {leftEdge:F3}, top {topEdge:F3}).");
+                Assert.That(edges.x > wideRightEdge || edges.y < 0, Is.True,
+                    $"The empty clip must clear even the widescreen view before hiding (left {edges.x:F3}, top {edges.y:F3}).");
             }
             if (step == 17)
             {
