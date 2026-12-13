@@ -391,6 +391,14 @@ sandbox and defense drill now reuse the street's skinned character prototypes.
 There is no save-game persistence between entries. Existing standalone review
 folders remain unchanged.
 
+Controlled slow walking checks the rigidly skinned soles against the ground,
+adjusts pelvis height and shifts the torso toward the supporting foot without
+changing movement speed. A brisk forward walk keeps the authored walking
+cycle instead of mixing in the jog, and retimes its cadence to travel.
+These adjustments blend out when stopping, aiming,
+crouching or sprinting. They do not lock the feet horizontally or replace the
+authored gait or its transitions.
+
 ### First-person hand correction (2026-11-25)
 
 Run `Builds\HandRefinementPreview\Shanhe.exe`, choose the first entry

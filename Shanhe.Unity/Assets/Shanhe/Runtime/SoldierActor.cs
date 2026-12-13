@@ -190,7 +190,8 @@ namespace Shanhe.Prototype
             Vector3 velocity = seconds > 0 ? displacement / seconds : Vector3.zero;
             lastVisualPosition = transform.position;
             bool aiming = NavigationStatus == "AIMING" || NavigationStatus == "ENGAGING";
-            RefinedVisual.DriveCombat(seconds, velocity, aiming && !State.Weapon.IsReloading, rifle, State.Stance, State.Weapon);
+            RefinedVisual.DriveCombat(seconds, velocity, aiming && !State.Weapon.IsReloading, rifle,
+                State.Stance, State.Weapon, controlledWalking: kevinStudy == null && State.IsPlayerControlled && !State.IsSprinting);
             if (kevinStudy != null) kevinStudy.Step(velocity, State.Stance, State.Weapon);
         }
 

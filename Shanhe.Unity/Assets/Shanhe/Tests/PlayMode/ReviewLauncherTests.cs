@@ -2070,6 +2070,132 @@ public sealed class ReviewLauncherTests
     }
 
     [UnityTest]
+    public IEnumerator StreetControlledWalkingKeepsItsFeetAndRifleConnected()
+    {
+        Assert.That(launcher.Open(ReviewMode.StreetCombat), Is.True);
+        yield return WaitForLoad();
+        var world = UnityEngine.Object.FindFirstObjectByType<PrototypeBootstrap>();
+        world.enabled = false;
+        world.SetPause(false);
+        SoldierActor player = world.Controlled;
+        foreach (SoldierActor actor in world.Actors)
+            if (actor != player) actor.gameObject.SetActive(false);
+        var agent = player.GetComponent<NavMeshAgent>();
+        Assert.That(NavMesh.SamplePosition(new Vector3(-3.95f, 0, -6), out NavMeshHit spawn, 0.75f, agent.areaMask), Is.True);
+        Assert.That(agent.Warp(spawn.position), Is.True);
+        player.transform.rotation = Quaternion.identity;
+        Physics.SyncTransforms();
+
+        NraRifleman body = player.RefinedVisual;
+        Transform hips = body.Animator.GetBoneTransform(HumanBodyBones.Hips);
+        Transform neck = body.Animator.GetBoneTransform(HumanBodyBones.Neck);
+        var soles = Array.Find(body.GetComponentsInChildren<SkinnedMeshRenderer>(), r => r.name == "Layered shoe soles");
+        Assert.That(soles, Is.Not.Null);
+        var posedSoles = new Mesh();
+        Transform[] soleBones = soles.bones;
+        Transform leftFoot = body.Animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+        bool[] leftSole = Array.ConvertAll(soles.sharedMesh.boneWeights, weight => soleBones[weight.boneIndex0] == leftFoot);
+        Camera camera = Camera.main;
+        var stack = camera.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>().cameraStack;
+        Camera overlay = stack[0];
+        stack.Remove(overlay);
+        float captureDelta = Time.captureDeltaTime;
+        const float delta = 1f / 30;
+        Vector3 start = default;
+        float leanSum = 0, maxRightGap = 0, maxLeftGap = 0;
+        var soleHeights = new List<float>();
+        int samples = 0, supportSamples = 0;
+        float supportShift = 0;
+        try
+        {
+            Time.captureFramerate = 30;
+            yield return null;
+            for (int frame = 0; frame < 135; frame++)
+            {
+                if (frame == 15) start = player.transform.position;
+                player.MovePlayer(frame >= 15 && frame < 120 ? player.transform.forward : Vector3.zero,
+                    1.75f, delta, true);
+                world.AimRifle(false);
+                world.StepSimulation(delta);
+                player.RefreshVisuals(false);
+                yield return null;
+                if (frame >= 30 && frame < 115)
+                {
+                    Vector3 torso = neck.position - hips.position;
+                    leanSum += Mathf.Atan2(Vector3.Dot(torso, player.transform.forward), torso.y) * Mathf.Rad2Deg;
+                    samples++;
+                    maxRightGap = Mathf.Max(maxRightGap, Vector3.Distance(body.RightHand.position, body.RightGrip));
+                    maxLeftGap = Mathf.Max(maxLeftGap, Vector3.Distance(body.LeftHand.position, body.LeftGrip));
+                    soles.BakeMesh(posedSoles, false);
+                    float lowestLeft = float.PositiveInfinity, lowestRight = float.PositiveInfinity;
+                    Vector3[] vertices = posedSoles.vertices;
+                    for (int i = 0; i < vertices.Length; i++)
+                    {
+                        vertices[i] = soles.transform.TransformPoint(vertices[i]);
+                        if (leftSole[i]) lowestLeft = Mathf.Min(lowestLeft, vertices[i].y);
+                        else lowestRight = Mathf.Min(lowestRight, vertices[i].y);
+                    }
+                    float leftHeight = float.PositiveInfinity, rightHeight = float.PositiveInfinity;
+                    for (int i = 0; i < vertices.Length; i++)
+                    {
+                        Vector3 point = vertices[i];
+                        if (point.y > (leftSole[i] ? lowestLeft : lowestRight) + 0.035f ||
+                            !Physics.Raycast(point + Vector3.up * 0.16f, Vector3.down,
+                                out RaycastHit floor, 0.5f, 1, QueryTriggerInteraction.Ignore))
+                            continue;
+                        float gap = point.y - floor.point.y;
+                        if (leftSole[i]) leftHeight = Mathf.Min(leftHeight, gap);
+                        else rightHeight = Mathf.Min(rightHeight, gap);
+                    }
+                    Assert.That(Mathf.Min(leftHeight, rightHeight), Is.LessThan(float.PositiveInfinity));
+                    soleHeights.Add(Mathf.Min(leftHeight, rightHeight));
+                    if (Mathf.Abs(leftHeight - rightHeight) > 0.045f)
+                    {
+                        float supportSide = leftHeight < rightHeight ? -1 : 1;
+                        supportShift += supportSide * Vector3.Dot(torso, player.transform.right);
+                        supportSamples++;
+                    }
+                }
+                if (frame == 120)
+                    Assert.That(Vector3.Distance(start, player.transform.position), Is.InRange(5.5f, 6.4f));
+                Vector3 focus = player.transform.TransformPoint(new Vector3(0, 0.9f, 0.1f));
+                camera.fieldOfView = 50;
+                Vector3 position = player.transform.TransformPoint(new Vector3(2.85f, 1.22f, 0.85f));
+                camera.transform.SetPositionAndRotation(position, Quaternion.LookRotation(focus - position));
+                PrototypeSmokeTests.SaveRifleView($"controlled-walk-side-{frame:D4}");
+                position = player.transform.TransformPoint(new Vector3(0.55f, 1.24f, 3.25f));
+                camera.transform.SetPositionAndRotation(position, Quaternion.LookRotation(focus - position));
+                PrototypeSmokeTests.SaveRifleView($"controlled-walk-front-{frame:D4}");
+            }
+            Debug.Log($"CONTROLLED WALK: mean torso lean {leanSum / samples:F2} degrees; " +
+                $"right/left grip gap {maxRightGap:F3}/{maxLeftGap:F3} m; " +
+                $"torso shift toward support {supportShift / supportSamples:F3} m ({supportSamples} samples).");
+            soleHeights.Sort();
+            Debug.Log($"CONTROLLED WALK SOLES: lowest {soleHeights[0]:F3} m, " +
+                $"median {soleHeights[soleHeights.Count / 2]:F3} m, " +
+                $"90th {soleHeights[(soleHeights.Count - 1) * 9 / 10]:F3} m, max {soleHeights[soleHeights.Count - 1]:F3} m.");
+            Assert.That(leanSum / samples, Is.GreaterThan(9f), "Walking should have a modest forward weight shift.");
+            Assert.That(supportSamples, Is.GreaterThan(24), "The walk must have sustained single-foot support.");
+            Assert.That(supportShift / supportSamples, Is.GreaterThan(0.035f),
+                "The torso should settle toward the supporting side as the other foot swings.");
+            Assert.That(soleHeights[(soleHeights.Count - 1) * 9 / 10], Is.LessThan(0.015f),
+                "The planted foot should stay close to the physical ground throughout the walk.");
+            Assert.That(soleHeights[0], Is.GreaterThan(-0.005f), "The grounded foot must not sink into the street.");
+            Assert.That(maxRightGap, Is.LessThan(0.035f));
+            Assert.That(maxLeftGap, Is.LessThan(0.035f));
+        }
+        finally
+        {
+            UnityEngine.Object.Destroy(posedSoles);
+            stack.Add(overlay);
+            Time.captureDeltaTime = captureDelta;
+            player.RefreshVisuals(true);
+            world.AimRifle(false);
+            world.SetPause(true);
+        }
+    }
+
+    [UnityTest]
     public IEnumerator StreetRifleChecksNearbyCoverAndFiresFromItsActualMuzzle()
     {
         Assert.That(launcher.Open(ReviewMode.StreetCombat), Is.True);
