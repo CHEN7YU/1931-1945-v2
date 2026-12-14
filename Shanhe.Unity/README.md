@@ -65,7 +65,10 @@ wearer's left breast pocket, clear of the shoulder strap. The previews use folde
 with separate piped edges and embroidered tabs, shaped garment folds, and
 distinct wear textures on cloth and leather. A separate polish mask gives
 boots, belts and leather pouches different highlights without brightening
-their base color. Use **Shanhe > Prepare four
+their base color. The two NRA previews also use a separate portrait atlas with
+less yellow skin and different reflectance for eyes, lips and cheeks. The study
+head also relaxes the upper eyelids and continues the nape into the collar
+without a separate neck sleeve. Use **Shanhe > Prepare four
 uniform studies** to regenerate all four. These previews do not replace the
 gameplay riflemen and are not historical reconstructions.
 Keep the [original AI uniform concepts](../ArtReferences/UniformStudies/uniform-concept.png)

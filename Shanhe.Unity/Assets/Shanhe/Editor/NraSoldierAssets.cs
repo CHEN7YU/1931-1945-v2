@@ -10,7 +10,7 @@ using UnityEngine.Rendering;
 
 namespace Shanhe.Editor
 {
-    public static class NraSoldierAssets
+    public static partial class NraSoldierAssets
     {
         private const string SourcePath = "Assets/Art/Characters/Rocketbox/Military_Male_02.fbx";
         private const string HeadSourcePath = "Assets/Art/Characters/Rocketbox/Male_Adult_10.fbx";
@@ -60,6 +60,7 @@ namespace Shanhe.Editor
                 r => r.name == "Tunic and long sleeves");
             if (skin == null || tunic == null || tunic.sharedMaterial == null)
                 throw new InvalidOperationException("Missing skinned body or tunic on " + source);
+            if (!opposing) ApplyStudyPortrait(root, skin);
             Transform[] bones = skin.bones;
             Material cloth = StudyMaterial(variant + " wool cotton", tunic.sharedMaterial);
             cloth.SetTexture("_BaseMap", clothSurface);
@@ -253,6 +254,7 @@ namespace Shanhe.Editor
             var skin = Array.Find(root.GetComponentsInChildren<SkinnedMeshRenderer>(true),
                 r => r.name == "Licensed human skin");
             if (skin == null) throw new InvalidOperationException("Missing humanoid skin on " + source);
+            if (!opposing) ApplyStudyPortrait(root, skin);
             Transform[] bones = skin.bones;
             var tunic = Array.Find(root.GetComponentsInChildren<SkinnedMeshRenderer>(true),
                 r => r.name == "Tunic and long sleeves");

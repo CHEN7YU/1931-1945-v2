@@ -3887,6 +3887,9 @@ public sealed class ReviewLauncherTests
             camera.orthographicSize = 1.01f;
         }
         string[] names = { "NraInfantryStudy", "NraOfficer", "OpposingInfantryStudy", "OpposingOfficer" };
+        var rifleman = Resources.Load<GameObject>("Characters/NraRifleman");
+        var gameplayHead = Array.Find(rifleman.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+            r => r.name == "Licensed human skin");
         Color? nraInfantryCloth = null;
         foreach (string name in names)
         {
@@ -3896,6 +3899,20 @@ public sealed class ReviewLauncherTests
             Animator animator = model.GetComponent<Animator>();
             Assert.That(animator.isHuman, Is.True, name);
             Renderer[] renderers = model.GetComponentsInChildren<Renderer>(true);
+            if (name.StartsWith("Nra", StringComparison.Ordinal))
+            {
+                var portrait = (SkinnedMeshRenderer)Array.Find(renderers, r => r.name == "Licensed human skin");
+                Assert.That(portrait.sharedMaterial.GetTexture("_BaseMap"),
+                    Is.Not.SameAs(gameplayHead.sharedMaterial.GetTexture("_BaseMap")), name);
+                Assert.That(portrait.sharedMaterial.IsKeywordEnabled("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A"),
+                    Is.True, "Eyes, lips and cheeks need different smoothness");
+                Assert.That(Array.Exists(renderers, r => r.name == "Neck skin under collar"), Is.False, name);
+                int originalVertices = gameplayHead.sharedMesh.vertexCount;
+                Assert.That(portrait.sharedMesh.vertexCount, Is.GreaterThan(originalVertices), name);
+                Assert.That(portrait.sharedMesh.vertices.Skip(originalVertices)
+                    .Min(v => model.transform.InverseTransformPoint(portrait.transform.TransformPoint(v)).y),
+                    Is.LessThan(1.48f), "The continuous neck should reach below the folded collar");
+            }
             bool officer = name.EndsWith("Officer");
             var cap = Array.Find(renderers, r => r.name == "Officer cloth cap") as SkinnedMeshRenderer;
             bool helmet = Array.Exists(renderers, r => r.name == "M1935 helmet shell" ||
