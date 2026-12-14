@@ -58,10 +58,12 @@ namespace Shanhe.Prototype
         public bool Friendly { get; private set; }
         public float Pitch { get; set; }
         public Vector3 Eye => transform.position + Vector3.up * EyeHeight;
-        public Vector3 Muzzle => !wasDead && kevinStudy != null ?
-            kevinStudy.Rifle.TransformPoint(PrototypeArt.ServiceRifleMuzzle) :
-            RefinedVisual != null && !wasDead ? RefinedVisual.Rifle.TransformPoint(PrototypeArt.ServiceRifleMuzzle) :
-                rifle.TransformPoint(PrototypeArt.PrototypeRifleMuzzle);
+        private Transform WorldServiceRifle => kevinStudy != null ? kevinStudy.Rifle : RefinedVisual?.Rifle;
+        internal ServiceRifleAction WorldRifleAction => WorldServiceRifle?.GetComponent<ServiceRifleAction>();
+        internal bool WorldModelVisible { get; private set; }
+        public Vector3 Muzzle => !wasDead && WorldServiceRifle != null ?
+            WorldServiceRifle.TransformPoint(PrototypeArt.ServiceRifleMuzzle) :
+            rifle.TransformPoint(PrototypeArt.PrototypeRifleMuzzle);
         public float EyeHeight => State.Stance == Stance.Prone ? 0.43f :
             State.Stance == Stance.Crouching ? 1.03f : 1.62f;
         public bool NavigationReady => agent != null && agent.isActiveAndEnabled && agent.isOnNavMesh;
@@ -183,22 +185,29 @@ namespace Shanhe.Prototype
             RefreshVisuals(State.IsPlayerControlled);
         }
 
-        public void StepVisuals(float seconds)
+        public void StepVisuals(float seconds, bool playerAiming = false)
         {
             if (RefinedVisual == null || !State.IsAlive) return;
             Vector3 displacement = Vector3.ProjectOnPlane(transform.position - lastVisualPosition, Vector3.up);
             Vector3 velocity = seconds > 0 ? displacement / seconds : Vector3.zero;
             lastVisualPosition = transform.position;
-            bool aiming = NavigationStatus == "AIMING" || NavigationStatus == "ENGAGING";
+            bool aiming = playerAiming || NavigationStatus == "AIMING" || NavigationStatus == "ENGAGING";
+            Quaternion? aimHeading = State.IsPlayerControlled
+                ? transform.rotation * Quaternion.Euler(Pitch, 0, 0) : (Quaternion?)null;
             RefinedVisual.DriveCombat(seconds, velocity, aiming && !State.Weapon.IsReloading, rifle,
-                State.Stance, State.Weapon, controlledWalking: kevinStudy == null && State.IsPlayerControlled && !State.IsSprinting);
+                State.Stance, State.Weapon, aimHeading, kevinStudy == null && State.IsPlayerControlled && State.IsSprinting,
+                kevinStudy == null && State.IsPlayerControlled);
             if (kevinStudy != null) kevinStudy.Step(velocity, State.Stance, State.Weapon);
         }
 
         public void RefreshVisuals(bool controlled)
         {
+            bool visible = !controlled && State.IsAlive;
+            bool visibilityChanged = WorldModelVisible != visible;
+            WorldModelVisible = visible;
             if (!State.IsAlive)
             {
+                if (visibilityChanged) WorldRifleAction?.SetShotEffectsVisible(false);
                 if (!wasDead)
                 {
                     wasDead = true;
@@ -238,6 +247,7 @@ namespace Shanhe.Prototype
                 foreach (Renderer visual in refinedRenderers) visual.enabled = kevinStudy == null && !controlled;
                 if (kevinStudy != null)
                     kevinStudy.SetVisible(!controlled);
+                if (visibilityChanged) WorldRifleAction?.SetShotEffectsVisible(visible);
             }
         }
 

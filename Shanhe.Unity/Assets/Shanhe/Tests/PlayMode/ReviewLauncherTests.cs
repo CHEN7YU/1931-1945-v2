@@ -2070,6 +2070,134 @@ public sealed class ReviewLauncherTests
     }
 
     [UnityTest]
+    public IEnumerator StreetThirdPersonShotTracksWorldMuzzleAndRecoilWithoutChangingImpact()
+    {
+        Assert.That(launcher.Open(ReviewMode.StreetCombat), Is.True);
+        yield return WaitForLoad();
+        var world = UnityEngine.Object.FindFirstObjectByType<PrototypeBootstrap>();
+        world.enabled = false;
+        world.SetPause(false);
+        SoldierActor player = world.Controlled;
+        foreach (SoldierActor actor in world.Actors)
+            if (actor != player) actor.gameObject.SetActive(false);
+        var agent = player.GetComponent<NavMeshAgent>();
+        Assert.That(NavMesh.SamplePosition(new Vector3(-3.95f, 0, 8.07f), out NavMeshHit spawn, 0.75f, agent.areaMask),
+            Is.True);
+        Assert.That(agent.Warp(spawn.position), Is.True);
+        player.transform.rotation = Quaternion.identity;
+        player.Pitch = 4;
+        Physics.SyncTransforms();
+
+        Camera camera = Camera.main;
+        var stack = camera.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>().cameraStack;
+        Camera overlay = stack[0];
+        NraRifleman body = player.RefinedVisual;
+        Transform shoulder = body.Animator.GetBoneTransform(HumanBodyBones.RightShoulder);
+        Renderer flash = body.Rifle.Find("Rifle muzzle flash").GetComponent<Renderer>();
+        var firstPerson = camera.GetComponentInChildren<NraRifleman>().Rifle.GetComponent<ServiceRifleAction>();
+        const float delta = 1f / 30;
+        const int aimFrame = 8, shotFrame = 30, releaseAimFrame = 54, frameCount = 73;
+        float captureDelta = Time.captureDeltaTime;
+        LineRenderer trace = null;
+        Vector3 impact = default, shoulderAtRest = default, barrelAtRest = default;
+        float lowMuzzle = 0, lowBarrelY = 0;
+        int frame = 0;
+        var cues = new List<(float time, AudioClip clip, float gain)>();
+        void RecordCue(AudioClip clip, float gain) => cues.Add((frame * delta, clip, gain));
+        world.Feedback.FirstPersonRifleCue += RecordCue;
+        stack.Remove(overlay);
+        try
+        {
+            Time.captureFramerate = 30;
+            yield return null;
+            for (; frame < frameCount; frame++)
+            {
+                world.Feedback.Observe(player, delta);
+                world.AimRifle(frame >= aimFrame && frame < releaseAimFrame);
+                world.StepSimulation(delta);
+                player.RefreshVisuals(false);
+                if (frame == aimFrame - 1)
+                {
+                    Assert.That(body.AimBlend, Is.Zero);
+                    lowMuzzle = player.Muzzle.y;
+                    lowBarrelY = body.Rifle.forward.y;
+                }
+                if (frame == aimFrame + 4)
+                    Assert.That(body.AimBlend, Is.InRange(0.25f, 0.6f), "Show the raise, not a snap to aim.");
+                if ((frame >= aimFrame && frame < shotFrame) || frame >= releaseAimFrame)
+                    Assert.That(body.Rifle.forward.y,
+                        Is.LessThan(Mathf.Max(lowBarrelY, camera.transform.forward.y) + 0.09f),
+                        $"Do not swing the muzzle above both poses during the transition (frame {frame}).");
+                if (frame == shotFrame)
+                {
+                    Assert.That(body.AimBlend, Is.EqualTo(1));
+                    Assert.That(player.Muzzle.y - lowMuzzle, Is.GreaterThan(0.15f));
+                    Assert.That(Vector3.Angle(body.Rifle.forward, camera.transform.forward), Is.LessThan(0.1f));
+                    Assert.That(player.State.Weapon.Rounds, Is.EqualTo(WeaponState.Capacity));
+                    shoulderAtRest = shoulder.position;
+                    barrelAtRest = body.Rifle.forward;
+                    Assert.That(Physics.Raycast(camera.transform.position, camera.transform.forward,
+                        out RaycastHit aim, 180, ~0, QueryTriggerInteraction.Ignore), Is.True);
+                    Vector3 origin = world.PlayerMuzzle;
+                    Assert.That(Physics.Raycast(origin, (aim.point - origin).normalized,
+                        out RaycastHit actualHit, 180, ~0, QueryTriggerInteraction.Ignore), Is.True);
+                    impact = actualHit.point;
+                    Assert.That(world.TryFireControlled(), Is.EqualTo(WeaponResult.Accepted), world.ShotRestriction);
+                    trace = world.transform.Find("Shot").GetComponent<LineRenderer>();
+                    Assert.That(player.State.Weapon.Rounds, Is.EqualTo(WeaponState.Capacity - 1));
+                    Assert.That(firstPerson.MuzzleFlashActive, Is.False);
+                }
+                yield return null;
+                if (frame == shotFrame)
+                {
+                    Assert.That(flash.enabled && !flash.forceRenderingOff, Is.True,
+                        "A world-view shot must flash on the visible gun, not on the hidden overlay.");
+                    Assert.That(Vector3.Dot(shoulderAtRest - shoulder.position, player.transform.forward),
+                        Is.GreaterThan(0.02f));
+                    Assert.That(body.Rifle.forward.y - barrelAtRest.y, Is.GreaterThan(0.04f));
+                    Assert.That(Vector3.Distance(body.RightHand.position, body.RightGrip), Is.LessThan(0.05f));
+                    Assert.That(Vector3.Distance(body.LeftHand.position, body.LeftGrip), Is.LessThan(0.05f));
+                    player.RefreshVisuals(true);
+                    Assert.That(flash.forceRenderingOff && !trace.enabled, Is.True);
+                    player.RefreshVisuals(false);
+                }
+                if (frame >= shotFrame && frame <= shotFrame + 1)
+                {
+                    Assert.That(trace != null && trace.enabled, Is.True);
+                    Assert.That(Vector3.Distance(trace.GetPosition(0), player.Muzzle), Is.LessThan(0.002f));
+                    Assert.That(Vector3.Distance(trace.GetPosition(1), impact), Is.LessThan(0.002f));
+                }
+                if (frame == shotFrame + 10)
+                {
+                    Assert.That(body.AimBlend, Is.EqualTo(1), "Holding aim keeps the rifle shouldered through cycling.");
+                    Assert.That(Vector3.Distance(shoulder.position, shoulderAtRest), Is.LessThan(0.008f));
+                    Assert.That(flash.enabled, Is.False);
+                    Assert.That(trace == null, Is.True, "The world trace must expire during the bolt cycle.");
+                }
+                float angle = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(-6, shotFrame, frame));
+                Vector3 cameraOffset = Vector3.Lerp(new Vector3(2.55f, 1.25f, 0.98f),
+                    new Vector3(2.35f, 1.32f, 1.55f), angle);
+                Vector3 position = player.transform.TransformPoint(cameraOffset);
+                Vector3 focus = player.transform.TransformPoint(new Vector3(0, 0.91f, 0.27f));
+                camera.fieldOfView = 50;
+                camera.transform.SetPositionAndRotation(position, Quaternion.LookRotation(focus - position));
+                PrototypeSmokeTests.SaveRifleView($"street-world-shot-{frame:D4}");
+            }
+            Assert.That(body.AimBlend, Is.Zero, "Releasing aim returns to the low ready pose.");
+            SaveRifleAudio("street-world-aim-weapon.wav", cues, frameCount * delta);
+        }
+        finally
+        {
+            world.Feedback.FirstPersonRifleCue -= RecordCue;
+            stack.Add(overlay);
+            Time.captureDeltaTime = captureDelta;
+            player.RefreshVisuals(true);
+            world.AimRifle(false);
+            world.SetPause(true);
+        }
+    }
+
+    [UnityTest]
     public IEnumerator StreetControlledWalkingKeepsItsFeetAndRifleConnected()
     {
         Assert.That(launcher.Open(ReviewMode.StreetCombat), Is.True);
@@ -2187,6 +2315,374 @@ public sealed class ReviewLauncherTests
         finally
         {
             UnityEngine.Object.Destroy(posedSoles);
+            stack.Add(overlay);
+            Time.captureDeltaTime = captureDelta;
+            player.RefreshVisuals(true);
+            world.AimRifle(false);
+            world.SetPause(true);
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator StreetControlledSprintKeepsSeparateFootLanesAndClosesTheStride() =>
+        CheckStreetSprintStride(60, -3.95f, false);
+
+    [UnityTest]
+    public IEnumerator StreetControlledSprintKeepsSoleContactAtThirtyHertzAndChangesLane() =>
+        CheckStreetSprintStride(30, -4.25f, true);
+
+    private IEnumerator CheckStreetSprintStride(int rate, float startX, bool changeLane)
+    {
+        Assert.That(launcher.Open(ReviewMode.StreetCombat), Is.True);
+        yield return WaitForLoad();
+        var world = UnityEngine.Object.FindFirstObjectByType<PrototypeBootstrap>();
+        world.enabled = false;
+        world.SetPause(false);
+        SoldierActor player = world.Controlled;
+        foreach (SoldierActor actor in world.Actors)
+            if (actor != player) actor.gameObject.SetActive(false);
+        var agent = player.GetComponent<NavMeshAgent>();
+        Assert.That(NavMesh.SamplePosition(new Vector3(startX, 0, -6), out NavMeshHit spawn, 0.75f, agent.areaMask), Is.True);
+        Assert.That(agent.Warp(spawn.position), Is.True);
+        player.transform.rotation = Quaternion.identity;
+        Physics.SyncTransforms();
+        world.AimRifle(false);
+
+        Animator animator = player.RefinedVisual.Animator;
+        Transform hips = animator.GetBoneTransform(HumanBodyBones.Hips);
+        Transform neck = animator.GetBoneTransform(HumanBodyBones.Neck);
+        Transform leftFoot = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+        Transform rightFoot = animator.GetBoneTransform(HumanBodyBones.RightFoot);
+        Transform leftThigh = animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+        Transform rightThigh = animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+        Transform leftKnee = animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+        Transform rightKnee = animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+        Transform leftToes = animator.GetBoneTransform(HumanBodyBones.LeftToes);
+        Transform rightToes = animator.GetBoneTransform(HumanBodyBones.RightToes);
+        Transform leftShoulder = animator.GetBoneTransform(HumanBodyBones.LeftShoulder);
+        Transform rightShoulder = animator.GetBoneTransform(HumanBodyBones.RightShoulder);
+        var soles = Array.Find(player.RefinedVisual.GetComponentsInChildren<SkinnedMeshRenderer>(),
+            skin => skin.name == "Layered shoe soles");
+        Assert.That(soles, Is.Not.Null);
+        var posedSoles = new Mesh();
+        Transform[] soleBones = soles.bones;
+        bool[] leftSole = Array.ConvertAll(soles.sharedMesh.boneWeights, weight => soleBones[weight.boneIndex0] == leftFoot);
+        Camera camera = Camera.main;
+        var stack = camera.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>().cameraStack;
+        Camera overlay = stack[0];
+        stack.Remove(overlay);
+        float captureDelta = Time.captureDeltaTime;
+        bool capture = !changeLane && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SHANHE_RIFLE_REVIEW_PATH"));
+        float delta = 1f / rate;
+        int jogStart = 2 * rate / 5, sprintStart = 2 * rate, cruiseEnd = 4 * rate;
+        int stop = cruiseEnd + (changeLane ? 2 * rate / 5 : 0), frames = stop + 23 * rate / 30;
+        float origin = player.transform.position.z, sprintOrigin = origin;
+        float cruiseEndX = 0;
+        float minimumStepWidth = float.PositiveInfinity, maximumReach = 0;
+        float minShoulderYaw = float.PositiveInfinity, maxShoulderYaw = float.NegativeInfinity;
+        float brakingLean = 0, idleLean = 0;
+        var supportKneeTurn = new List<float>();
+        var leftStride = new List<(float gap, float flexion)>();
+        var rightStride = new List<(float gap, float flexion)>();
+        var leftGroundDrift = new List<float>();
+        var rightGroundDrift = new List<float>();
+        var previousPlanted = new bool[leftSole.Length];
+        var previousSolePosition = new Vector3[leftSole.Length];
+        float maxHipSpeed = 0, previousHipHeight = 0;
+        const float contactBand = 0.024f;
+        float KneeFlexion(Transform thigh, Transform knee, Transform foot) =>
+            Vector3.Angle(knee.position - thigh.position, foot.position - knee.position);
+        void MeasureSupportKnee(Transform thigh, Transform knee, Transform foot, Transform toes)
+        {
+            Vector3 legAxis = (foot.position - thigh.position).normalized;
+            Vector3 kneeBend = Vector3.ProjectOnPlane(knee.position - thigh.position, legAxis);
+            Vector3 toeHeading = Vector3.ProjectOnPlane(toes.position - foot.position, Vector3.up);
+            if (kneeBend.sqrMagnitude > 0.0004f && toeHeading.z > 0.05f)
+                supportKneeTurn.Add(Vector3.Angle(kneeBend, Vector3.ProjectOnPlane(toeHeading, legAxis)));
+        }
+        void CheckBoot(string side, List<(float gap, float flexion)> stride, List<float> drift)
+        {
+            float deepestGap = float.PositiveInfinity;
+            int landings = 0;
+            for (int i = 0; i < stride.Count; i++)
+            {
+                deepestGap = Mathf.Min(deepestGap, stride[i].gap);
+                if (i == 0 || stride[i - 1].gap <= contactBand || stride[i].gap > contactBand) continue;
+                int release = i + 1;
+                while (release < stride.Count && stride[release].gap <= contactBand) release++;
+                if (release == stride.Count) continue;
+                float duration = (release - i) * delta;
+                Assert.That(duration, Is.InRange(0.095f, 0.235f), $"{side} support at frame {i}.");
+                float loadingFlexion = 0;
+                for (int j = i; j < release && (j - i) * delta <= 0.07f; j++)
+                    loadingFlexion = Mathf.Max(loadingFlexion, stride[j].flexion);
+                Assert.That(loadingFlexion, Is.GreaterThan(27f), $"{side} knee should not lock when taking weight.");
+                landings++;
+            }
+            Assert.That(deepestGap, Is.GreaterThan(-0.008f), $"{side} sole must not clip through the street.");
+            Assert.That(landings, Is.GreaterThanOrEqualTo(2), $"Measure repeated landings on the {side} boot.");
+            Assert.That(drift.Count, Is.GreaterThan(200), $"Measure consecutive planted sole points on the {side} boot.");
+            drift.Sort();
+            float median = drift[drift.Count / 2], p90 = drift[(drift.Count - 1) * 9 / 10];
+            Debug.Log($"SPRINT {side} SOLE: {rate} Hz, {landings} complete plants, " +
+                $"minimum clearance {deepestGap:F3} m, drift median {median:F3} and p90 {p90:F3} m/s.");
+            Assert.That(median, Is.LessThan(0.18f), $"{side} supported sole should hold through boot roll.");
+            Assert.That(p90, Is.LessThan(0.75f), $"{side} should not slide in or out of contact.");
+        }
+        try
+        {
+            Time.captureFramerate = rate;
+            yield return null;
+            for (int frame = 0; frame < frames; frame++)
+            {
+                if (frame == sprintStart)
+                {
+                    sprintOrigin = player.transform.position.z;
+                    Assert.That(sprintOrigin - origin, Is.InRange(3.8f, 4.4f));
+                }
+                if (frame == cruiseEnd)
+                {
+                    Assert.That(player.transform.position.z - sprintOrigin, Is.InRange(7.7f, 8.3f));
+                    cruiseEndX = player.transform.position.x;
+                }
+                if (changeLane && frame == stop)
+                    Assert.That(player.transform.position.x - cruiseEndX, Is.GreaterThan(0.13f), "The alternate lane is reachable.");
+                bool sprint = frame >= sprintStart && frame < stop;
+                player.State.IsSprinting = sprint;
+                Vector3 direction = changeLane && frame >= cruiseEnd
+                    ? (player.transform.forward + 0.25f * player.transform.right).normalized : player.transform.forward;
+                player.MovePlayer(frame >= jogStart && frame < stop ? direction : Vector3.zero, sprint ? 4.1f : 2.7f, delta);
+                world.StepSimulation(delta);
+                player.RefreshVisuals(false);
+                yield return null;
+
+                int settled = sprintStart + 2 * rate / 5;
+                if (frame >= settled && sprint)
+                {
+                    float hipHeight = hips.position.y - player.transform.position.y;
+                    if (frame > settled) maxHipSpeed = Mathf.Max(maxHipSpeed, Mathf.Abs(hipHeight - previousHipHeight) / delta);
+                    previousHipHeight = hipHeight;
+                }
+                if (frame >= settled && frame < cruiseEnd)
+                {
+                    minimumStepWidth = Mathf.Min(minimumStepWidth, rightFoot.position.x - leftFoot.position.x);
+                    maximumReach = Mathf.Max(maximumReach,
+                        Mathf.Max(leftFoot.position.z, rightFoot.position.z) - hips.position.z);
+                    Vector3 shoulders = rightShoulder.position - leftShoulder.position;
+                    float yaw = Mathf.Atan2(shoulders.z, shoulders.x) * Mathf.Rad2Deg;
+                    minShoulderYaw = Mathf.Min(minShoulderYaw, yaw);
+                    maxShoulderYaw = Mathf.Max(maxShoulderYaw, yaw);
+                    // Measure the low leg, not the folded knee while its foot is swinging.
+                    if (leftFoot.position.y + 0.045f < rightFoot.position.y)
+                        MeasureSupportKnee(leftThigh, leftKnee, leftFoot, leftToes);
+                    if (rightFoot.position.y + 0.045f < leftFoot.position.y)
+                        MeasureSupportKnee(rightThigh, rightKnee, rightFoot, rightToes);
+
+                    soles.BakeMesh(posedSoles, false);
+                    float leftGap = float.PositiveInfinity, rightGap = float.PositiveInfinity;
+                    Vector3[] vertices = posedSoles.vertices;
+                    for (int i = 0; i < vertices.Length; i++)
+                    {
+                        Vector3 point = soles.transform.TransformPoint(vertices[i]);
+                        if (point.y - player.transform.position.y > 0.18f || !Physics.Raycast(point + Vector3.up * 0.14f,
+                            Vector3.down, out RaycastHit floor, 0.5f, 1, QueryTriggerInteraction.Ignore))
+                        {
+                            previousPlanted[i] = false;
+                            continue;
+                        }
+                        float clearance = point.y - floor.point.y;
+                        bool planted = clearance >= -0.02f && clearance <= 0.02f;
+                        if (planted && previousPlanted[i])
+                            (leftSole[i] ? leftGroundDrift : rightGroundDrift).Add(
+                                Vector3.ProjectOnPlane(point - previousSolePosition[i], Vector3.up).magnitude / delta);
+                        previousPlanted[i] = planted;
+                        previousSolePosition[i] = point;
+                        if (leftSole[i]) leftGap = Mathf.Min(leftGap, clearance);
+                        else rightGap = Mathf.Min(rightGap, clearance);
+                    }
+                    leftStride.Add((leftGap, KneeFlexion(leftThigh, leftKnee, leftFoot)));
+                    rightStride.Add((rightGap, KneeFlexion(rightThigh, rightKnee, rightFoot)));
+                }
+                int brakeSample = stop + 11 * rate / 60;
+                if (frame == brakeSample || frame == frames - 1)
+                {
+                    Vector3 torso = neck.position - hips.position;
+                    float lean = Mathf.Atan2(torso.z, torso.y) * Mathf.Rad2Deg;
+                    if (frame == brakeSample) brakingLean = lean;
+                    else idleLean = lean;
+                }
+
+                if (!capture || frame % 2 != 0) continue;
+                camera.fieldOfView = 50;
+                Vector3 focus = player.transform.TransformPoint(new Vector3(0, 0.90f, 0.15f));
+                Vector3 side = player.transform.TransformPoint(new Vector3(2.85f, 1.26f, 0.60f));
+                camera.transform.SetPositionAndRotation(side, Quaternion.LookRotation(focus - side));
+                PrototypeSmokeTests.SaveRifleView($"current-run-side-{frame / 2:D4}");
+                Vector3 front = player.transform.TransformPoint(new Vector3(0.42f, 1.22f, 3.20f));
+                camera.transform.SetPositionAndRotation(front, Quaternion.LookRotation(focus - front));
+                PrototypeSmokeTests.SaveRifleView($"current-run-front-{frame / 2:D4}");
+            }
+            Assert.That(player.State.IsMoving, Is.False);
+            CheckBoot("left", leftStride, leftGroundDrift);
+            CheckBoot("right", rightStride, rightGroundDrift);
+            Assert.That(supportKneeTurn.Count, Is.GreaterThan(3 * rate / 4));
+            supportKneeTurn.Sort();
+            float kneeTurnP90 = supportKneeTurn[(supportKneeTurn.Count - 1) * 9 / 10];
+            Debug.Log($"SPRINT LANDING: minimum step width {minimumStepWidth:F3} m, maximum forward reach " +
+                $"{maximumReach:F3} m, shoulder yaw range {maxShoulderYaw - minShoulderYaw:F2} degrees, " +
+                $"braking-to-idle lean {brakingLean - idleLean:F2} degrees, " +
+                $"support knee-to-toe p90 {kneeTurnP90:F2} degrees ({supportKneeTurn.Count} samples), " +
+                $"peak vertical hip speed {maxHipSpeed:F3} m/s.");
+            Assert.That(maxHipSpeed, Is.LessThan(1.8f), "The hips should release the stance smoothly.");
+            Assert.That(kneeTurnP90, Is.LessThan(30f), "The low knee should bend in the same direction as its boot.");
+            Assert.That(minimumStepWidth, Is.GreaterThan(0.16f), "The feet should keep separate lanes through the stride.");
+            Assert.That(maximumReach, Is.LessThan(0.26f), "The leading foot should not reach as far ahead of the hips.");
+            Assert.That(maxShoulderYaw - minShoulderYaw, Is.LessThan(32f), "The shoulders should not swing across the step.");
+            Assert.That(brakingLean - idleLean, Is.GreaterThan(12f), "The torso should not straighten before the closing steps.");
+        }
+        finally
+        {
+            UnityEngine.Object.Destroy(posedSoles);
+            stack.Add(overlay);
+            Time.captureDeltaTime = captureDelta;
+            player.RefreshVisuals(true);
+            world.SetPause(true);
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator StreetControlledSprintMatchesTravelAndTucksTheVisibleRifle()
+    {
+        Assert.That(launcher.Open(ReviewMode.StreetCombat), Is.True);
+        yield return WaitForLoad();
+        var world = UnityEngine.Object.FindFirstObjectByType<PrototypeBootstrap>();
+        world.enabled = false;
+        world.SetPause(false);
+        SoldierActor player = world.Controlled;
+        foreach (SoldierActor actor in world.Actors)
+            if (actor != player) actor.gameObject.SetActive(false);
+        var agent = player.GetComponent<NavMeshAgent>();
+        Assert.That(NavMesh.SamplePosition(new Vector3(-3.95f, 0, -6), out NavMeshHit spawn, 0.75f, agent.areaMask),
+            Is.True);
+        Assert.That(agent.Warp(spawn.position), Is.True);
+        player.transform.rotation = Quaternion.identity;
+        Physics.SyncTransforms();
+
+        NraRifleman body = player.RefinedVisual;
+        Transform hips = body.Animator.GetBoneTransform(HumanBodyBones.Hips);
+        Transform neck = body.Animator.GetBoneTransform(HumanBodyBones.Neck);
+        var soles = Array.Find(body.GetComponentsInChildren<SkinnedMeshRenderer>(), r => r.name == "Layered shoe soles");
+        Assert.That(soles, Is.Not.Null);
+        var posed = new Mesh();
+        Camera camera = Camera.main;
+        var stack = camera.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>().cameraStack;
+        Camera overlay = stack[0];
+        stack.Remove(overlay);
+        float captureDelta = Time.captureDeltaTime;
+        const float delta = 1f / 60;
+        const int runStart = 80, runEnd = 238, aimStart = 274, shotFrame = 338, aimEnd = 410, frameCount = 448;
+        const int soleSampleInterval = 3;
+        Vector3 runOrigin = default;
+        Vector3[] previous = null;
+        float previousHeight = 0, walkLeanSum = 0, runLeanSum = 0, walkPitchSum = 0, runPitchSum = 0;
+        float rightGap = 0, leftGap = 0, muzzleBeforeAim = 0;
+        int walkSamples = 0, runSamples = 0;
+        var groundDrift = new List<float>();
+        int frame = 0;
+        var cues = new List<(float time, AudioClip clip, float gain)>();
+        void RecordCue(AudioClip clip, float gain) => cues.Add((frame * delta, clip, gain));
+        world.Feedback.FirstPersonRifleCue += RecordCue;
+        player.Pitch = 4;
+        try
+        {
+            Time.captureFramerate = 60;
+            yield return null;
+            for (; frame < frameCount; frame++)
+            {
+                bool walk = frame >= 16 && frame < runStart;
+                bool sprint = frame >= runStart && frame < runEnd;
+                if (frame == runStart) runOrigin = player.transform.position;
+                if (frame == runEnd)
+                    Assert.That(Vector3.Distance(runOrigin, player.transform.position), Is.InRange(10.2f, 10.96f));
+                player.State.IsSprinting = sprint;
+                player.MovePlayer(walk || sprint ? player.transform.forward : Vector3.zero,
+                    sprint ? 4.1f : walk ? 1.75f : 2.7f, delta, walk);
+                world.Feedback.Observe(player, delta);
+                world.AimRifle(frame >= aimStart && frame < aimEnd);
+                world.StepSimulation(delta);
+                player.RefreshVisuals(false);
+                if (frame == aimStart - 1) muzzleBeforeAim = player.Muzzle.y;
+                if (frame >= shotFrame - 24 && frame <= shotFrame)
+                    Assert.That(body.AimBlend, Is.EqualTo(1), "Settle into aim before the shot.");
+                if (frame == shotFrame)
+                {
+                    Assert.That(player.State.IsMoving, Is.False);
+                    Assert.That(player.Muzzle.y - muzzleBeforeAim, Is.GreaterThan(0.15f));
+                    Assert.That(world.TryFireControlled(), Is.EqualTo(WeaponResult.Accepted), world.ShotRestriction);
+                }
+                yield return null;
+
+                Vector3 upperBody = neck.position - hips.position;
+                float lean = Mathf.Atan2(Vector3.Dot(upperBody, player.transform.forward), upperBody.y) * Mathf.Rad2Deg;
+                float pitch = -body.Rifle.forward.y;
+                if (frame >= 34 && frame < runStart)
+                {
+                    walkLeanSum += lean;
+                    walkPitchSum += pitch;
+                    walkSamples++;
+                }
+                if (frame >= runStart + 26 && sprint)
+                {
+                    Assert.That(player.State.IsSprinting, Is.True);
+                    runLeanSum += lean;
+                    runPitchSum += pitch;
+                    runSamples++;
+                    rightGap = Mathf.Max(rightGap, Vector3.Distance(body.RightHand.position, body.RightGrip));
+                    leftGap = Mathf.Max(leftGap, Vector3.Distance(body.LeftHand.position, body.LeftGrip));
+                    // Measure short planted intervals rather than instantaneous heel/toe roll.
+                    if (frame % soleSampleInterval == 0)
+                    {
+                        float height = player.transform.position.y;
+                        soles.BakeMesh(posed, false);
+                        Vector3[] current = posed.vertices;
+                        for (int i = 0; i < current.Length; i++)
+                        {
+                            current[i] = soles.transform.TransformPoint(current[i]);
+                            if (previous != null && Mathf.Max(current[i].y - height, previous[i].y - previousHeight) < 0.02f)
+                                groundDrift.Add(Mathf.Abs(Vector3.Dot(current[i] - previous[i], player.transform.forward)) /
+                                    (delta * soleSampleInterval));
+                        }
+                        previous = current;
+                        previousHeight = height;
+                    }
+                }
+                float close = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(runEnd, shotFrame, frame));
+                Vector3 position = player.transform.TransformPoint(Vector3.Lerp(new Vector3(2.85f, 1.26f, 1.08f),
+                    new Vector3(2.62f, 1.33f, 1.6f), close));
+                Vector3 focus = player.transform.TransformPoint(new Vector3(0, 0.92f, 0.3f));
+                camera.fieldOfView = 50;
+                camera.transform.SetPositionAndRotation(position, Quaternion.LookRotation(focus - position));
+                if (frame % 2 == 0) PrototypeSmokeTests.SaveRifleView($"street-world-sprint-{frame / 2:D4}");
+            }
+            SaveRifleAudio("street-world-sprint-weapon.wav", cues, frameCount * delta);
+            Assert.That(groundDrift.Count, Is.GreaterThan(300));
+            groundDrift.Sort();
+            float median = groundDrift[groundDrift.Count / 2];
+            float p90 = groundDrift[(groundDrift.Count - 1) * 9 / 10];
+            float leanGain = runLeanSum / runSamples - walkLeanSum / walkSamples;
+            float pitchGain = runPitchSum / runSamples - walkPitchSum / walkSamples;
+            Debug.Log($"WORLD SPRINT: lean gain {leanGain:F2} degrees, muzzle depression gain {pitchGain:F3}, " +
+                $"ground slip median {median:F3} and p90 {p90:F3} m/s; right and left gaps {rightGap:F3}, {leftGap:F3} m.");
+            Assert.That(leanGain, Is.GreaterThan(5), "The torso should lean more in a sprint than at a walk.");
+            Assert.That(pitchGain, Is.GreaterThan(0.12f), "Sprinting should carry the rifle lower.");
+            Assert.That(median, Is.LessThan(0.25f), "The planted soles must keep up with the sprint displacement.");
+            Assert.That(rightGap, Is.LessThan(0.035f), "The trigger hand should not lose its grip while running.");
+            Assert.That(leftGap, Is.LessThan(0.035f), "The support hand should not leave the fore-end while running.");
+        }
+        finally
+        {
+            world.Feedback.FirstPersonRifleCue -= RecordCue;
+            UnityEngine.Object.Destroy(posed);
             stack.Add(overlay);
             Time.captureDeltaTime = captureDelta;
             player.RefreshVisuals(true);

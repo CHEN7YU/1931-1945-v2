@@ -18,6 +18,7 @@ namespace Shanhe.Prototype
         private readonly List<(Transform bone, Quaternion rotation)> fingers = new List<(Transform, Quaternion)>();
         private Animator animator;
         private Transform rightUpper, rightLower, leftUpper, leftLower, leftFoot, rightFoot;
+        private Transform leftToes, rightToes;
         private Transform spine, chest, neck, headBone, rightShoulder, leftShoulder;
         private Transform rightEye, leftEye;
         private Quaternion spinePose, chestPose, neckPose, headPose, shoulderPose, leftShoulderPose;
@@ -51,14 +52,23 @@ namespace Shanhe.Prototype
         private Transform combatWeapon;
         private string combatState;
         private Stance combatStance;
-        private Transform hips, leftKnee, rightKnee;
+        private Transform hips, leftThigh, rightThigh, leftKnee, rightKnee;
         private Vector3 combatHipsPosition;
         private Quaternion headFacingFrame;
+        private Vector3 chestForward;
         private float combatMoveSpeed;
         private float movingCarryBlend;
         private float walkWeightBlend;
         private Vector3[][] leftSole, rightSole;
         private float walkSupportSide;
+        private float sprintCarryBlend;
+        private Vector3 sprintTravelDirection;
+        private float sprintHipGroundOffset;
+        private float sprintSupportDrop;
+        private SprintPlant leftSprintPlant, rightSprintPlant;
+        private (Quaternion thigh, Quaternion knee, Quaternion foot) leftSprintPose, rightSprintPose;
+        private bool hasControlledAimHeading;
+        private float combatRecoilAt = float.NegativeInfinity;
         private int directionalTorsoLayer;
         private bool firstPerson;
 #if UNITY_EDITOR
@@ -67,6 +77,13 @@ namespace Shanhe.Prototype
         private ServiceRifleAction rifleAction;
         private WeaponState combatWeaponState;
         private Quaternion combatAimHeading;
+        private struct SprintPlant
+        {
+            public Vector3? PreviousTarget, Ankle;
+            public Matrix4x4 PreviousFootPose;
+            public float PreviousSupport, Elapsed;
+        }
+
         public bool IsTurning { get; private set; }
         public bool IsAiming { get; private set; }
         public float AimBlend { get; private set; }
@@ -125,14 +142,19 @@ namespace Shanhe.Prototype
             LeftHand = RequiredBone(HumanBodyBones.LeftHand);
             leftFoot = RequiredBone(HumanBodyBones.LeftFoot);
             rightFoot = RequiredBone(HumanBodyBones.RightFoot);
+            leftToes = RequiredBone(HumanBodyBones.LeftToes);
+            rightToes = RequiredBone(HumanBodyBones.RightToes);
             spine = RequiredBone(HumanBodyBones.Spine);
             chest = RequiredBone(HumanBodyBones.Chest);
             neck = RequiredBone(HumanBodyBones.Neck);
             headBone = RequiredBone(HumanBodyBones.Head);
             hips = RequiredBone(HumanBodyBones.Hips);
+            leftThigh = RequiredBone(HumanBodyBones.LeftUpperLeg);
+            rightThigh = RequiredBone(HumanBodyBones.RightUpperLeg);
             leftKnee = RequiredBone(HumanBodyBones.LeftLowerLeg);
             rightKnee = RequiredBone(HumanBodyBones.RightLowerLeg);
             headFacingFrame = Quaternion.Inverse(transform.rotation) * headBone.rotation;
+            chestForward = chest.InverseTransformDirection(transform.forward);
             rightShoulder = RequiredBone(HumanBodyBones.RightShoulder);
             leftShoulder = RequiredBone(HumanBodyBones.LeftShoulder);
             foreach (Transform joint in headBone.GetComponentsInChildren<Transform>())
@@ -251,7 +273,8 @@ namespace Shanhe.Prototype
         }
 
         public void DriveCombat(float seconds, Vector3 worldVelocity, bool aiming, Transform weapon,
-            Stance stance = Stance.Standing, WeaponState weaponState = null, bool controlledWalking = false)
+            Stance stance = Stance.Standing, WeaponState weaponState = null, Quaternion? aimHeading = null,
+            bool sprinting = false, bool controlledWalking = false)
         {
             if (!IsReady || weapon == null) throw new InvalidOperationException("Combat posing requires a ready rifleman and weapon.");
             if (seconds < 0 || float.IsNaN(seconds) || float.IsInfinity(seconds))
@@ -268,13 +291,18 @@ namespace Shanhe.Prototype
             combatMoveSpeed = speed;
             float carryTarget = stance == Stance.Standing ? Mathf.SmoothStep(0, 1, speed / WalkingSpeed) : 0;
             movingCarryBlend = Mathf.MoveTowards(movingCarryBlend, carryTarget, seconds / 0.18f);
-            float walkTarget = controlledWalking && !aiming && stance == Stance.Standing
+            float sprintTarget = sprinting && stance == Stance.Standing
+                ? Mathf.SmoothStep(0, 1, Mathf.InverseLerp(WalkingSpeed, JoggingSpeed, speed)) : 0;
+            float sprintBlendDuration = !sprinting && !aiming && stance == Stance.Standing ? 0.36f : 0.18f;
+            sprintCarryBlend = Mathf.MoveTowards(sprintCarryBlend, sprintTarget, seconds / sprintBlendDuration);
+            hasControlledAimHeading = aimHeading.HasValue;
+            float walkTarget = controlledWalking && !sprinting && sprintCarryBlend == 0 && !aiming && stance == Stance.Standing
                 ? Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.1f, 1.2f, speed)) *
                     (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(1.75f, 2.4f, speed))) : 0;
             walkWeightBlend = Mathf.MoveTowards(walkWeightBlend, walkTarget, seconds / 0.2f);
             combatAimHeading = stance == Stance.Prone && !aiming ?
                 Quaternion.LookRotation(Vector3.ProjectOnPlane(weapon.forward, Vector3.up).normalized, Vector3.up) :
-                weapon.rotation;
+                aimHeading ?? weapon.rotation;
             animator.applyRootMotion = false;
             string requestedState = stance == Stance.Crouching ? "CombatCrouch" :
                 stance == Stance.Prone ? speed < 0.1f ? "CombatProneIdle" : "CombatProne" : "Locomotion";
@@ -288,7 +316,7 @@ namespace Shanhe.Prototype
             Motion = speed < 0.1f ? RiflemanMotion.Idle :
                 speed <= WalkingSpeed ? RiflemanMotion.Walk : RiflemanMotion.Jog;
             IsAiming = aiming || stance == Stance.Prone;
-            float forwardWalk = controlledWalking && stance == Stance.Standing
+            float forwardWalk = stance == Stance.Standing && !sprinting && sprintCarryBlend == 0
                 ? walkWeightBlend * Mathf.InverseLerp(0.85f, 0.98f, Vector3.Dot(worldVelocity.normalized, transform.forward))
                 : 0;
             float gaitSpeed = Mathf.Lerp(speed, Mathf.Min(speed, WalkingSpeed), forwardWalk);
@@ -306,10 +334,26 @@ namespace Shanhe.Prototype
             float blendCorrection = stance == Stance.Standing ?
                 Mathf.Min(Mathf.InverseLerp(WalkingSpeed, 2.1f, gaitSpeed),
                     1 - Mathf.InverseLerp(2.1f, JoggingSpeed, gaitSpeed)) : 0;
+            float strideRate = stance == Stance.Standing && (sprinting || sprintCarryBlend > 0)
+                ? Mathf.Max(1, speed / JoggingSpeed) : 1 / gaitRatio;
             animator.speed = 1;
-            animator.Update(seconds * (1 + 0.08f * blendCorrection) / gaitRatio);
+            animator.Update(seconds * (1 + 0.08f * blendCorrection) * strideRate);
             animator.speed = 0;
             combatHipsPosition = hips.localPosition;
+            if (sprintCarryBlend > 0)
+            {
+                Vector3 travel = worldVelocity.normalized;
+                if (speed < 0.1f || Vector3.Dot(sprintTravelDirection, travel) < 0.5f)
+                    leftSprintPlant = rightSprintPlant = default;
+                sprintTravelDirection = travel;
+                leftSprintPose = (leftThigh.localRotation, leftKnee.localRotation, leftFoot.localRotation);
+                rightSprintPose = (rightThigh.localRotation, rightKnee.localRotation, rightFoot.localRotation);
+            }
+            else
+            {
+                sprintHipGroundOffset = sprintSupportDrop = 0;
+                leftSprintPlant = rightSprintPlant = default;
+            }
             if (stance == Stance.Prone)
             {
                 float support = Mathf.Min(leftKnee.position.y, rightKnee.position.y);
@@ -322,9 +366,160 @@ namespace Shanhe.Prototype
             AdvancePose(seconds);
         }
 
+        private void FitSprintStance(float seconds)
+        {
+            float weight = sprintCarryBlend * Mathf.SmoothStep(0, 1,
+                Mathf.InverseLerp(0.45f, JoggingSpeed, combatMoveSpeed));
+            if (weight == 0) return;
+            // The combat pose is applied again in LateUpdate; always start from the sampled clip.
+            (leftThigh.localRotation, leftKnee.localRotation, leftFoot.localRotation) = leftSprintPose;
+            (rightThigh.localRotation, rightKnee.localRotation, rightFoot.localRotation) = rightSprintPose;
+            Vector3 back = -transform.forward * (0.045f * weight);
+            Vector3 footSpan = rightFoot.position - leftFoot.position;
+            float laneWidth = Vector3.Dot(footSpan, transform.right);
+            Vector3 outwards = transform.right * (Mathf.Clamp((0.20f - laneWidth) * 0.5f, 0, 0.02f) * weight);
+            Vector3 leftTarget = leftFoot.position + back - outwards;
+            Vector3 rightTarget = rightFoot.position + back + outwards;
+            float heightDifference = Vector3.Dot(footSpan, transform.up);
+            if (leftSole == null) CacheSoles();
+            float leftReach = Vector3.Dot(leftTarget - hips.position, sprintTravelDirection);
+            float rightReach = Vector3.Dot(rightTarget - hips.position, sprintTravelDirection);
+            float leftSupport = SprintSupport(leftReach, heightDifference);
+            float rightSupport = SprintSupport(rightReach, -heightDifference);
+            leftTarget = HoldSprintPlant(ref leftSprintPlant, leftFoot, leftSole, leftTarget,
+                leftReach, leftSupport, weight, seconds);
+            rightTarget = HoldSprintPlant(ref rightSprintPlant, rightFoot, rightSole, rightTarget,
+                rightReach, rightSupport, weight, seconds);
+            float leftGround = SprintGroundOffset(leftFoot, leftSole, leftTarget, ref leftSupport);
+            float rightGround = SprintGroundOffset(rightFoot, rightSole, rightTarget, ref rightSupport);
+            leftTarget += Vector3.up * (weight * leftGround);
+            rightTarget += Vector3.up * (weight * rightGround);
+            if (seconds > 0)
+                sprintHipGroundOffset = Mathf.Lerp(sprintHipGroundOffset, 0.52f * (leftGround + rightGround),
+                    1 - Mathf.Exp(-seconds / 0.06f));
+            hips.position += transform.up * ((sprintHipGroundOffset - 0.034f) * weight);
+            // Lower the hip when contact would otherwise ask an extended leg to reach through its limit.
+            float supportDrop = Mathf.Max(SprintSupportDrop(leftThigh, leftKnee, leftFoot, leftTarget, leftReach, leftSupport),
+                SprintSupportDrop(rightThigh, rightKnee, rightFoot, rightTarget, rightReach, rightSupport));
+            if (seconds > 0)
+                sprintSupportDrop = Mathf.MoveTowards(sprintSupportDrop, supportDrop,
+                    seconds * (supportDrop > sprintSupportDrop ? 1.5f : 0.6f));
+            hips.position -= Vector3.up * (weight * sprintSupportDrop);
+            FitSprintLeg(leftThigh, leftKnee, leftFoot, leftToes, leftTarget, heightDifference, weight);
+            FitSprintLeg(rightThigh, rightKnee, rightFoot, rightToes, rightTarget, -heightDifference, weight);
+
+            Vector3 heading = Vector3.ProjectOnPlane(chest.TransformDirection(chestForward), transform.up);
+            float yaw = Vector3.SignedAngle(transform.forward, heading, transform.up);
+            chest.rotation = Quaternion.AngleAxis(-0.62f * weight * yaw, transform.up) * chest.rotation;
+        }
+
+        private static float SprintSupport(float reach, float heightBelowOtherFoot) =>
+            Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.055f, 0.22f, heightBelowOtherFoot)) *
+            Mathf.SmoothStep(1, 0, Mathf.InverseLerp(0.16f, 0.29f, reach)) *
+            Mathf.SmoothStep(0, 1, Mathf.InverseLerp(-0.43f, -0.22f, reach));
+
+        private static Vector3 HoldSprintPlant(ref SprintPlant plant, Transform foot, Vector3[][] sole,
+            Vector3 target, float reach, float support, float weight, float seconds)
+        {
+            const float acquireSupport = 0.2f;
+            if (seconds > 0)
+            {
+                Matrix4x4 pose = foot.localToWorldMatrix;
+                if (support < 0.1f || (plant.Ankle.HasValue && (plant.Ankle.Value - target).sqrMagnitude > 0.22f * 0.22f))
+                    plant.Ankle = null;
+                else if (plant.Ankle.HasValue)
+                {
+                    // Keep the sole still at its low edge while the ankle moves with the authored boot roll.
+                    Vector3 vertical = new Vector3(pose.m10 + plant.PreviousFootPose.m10,
+                        pose.m11 + plant.PreviousFootPose.m11, pose.m12 + plant.PreviousFootPose.m12);
+                    Vector3 pivot = default;
+                    float lowest = float.PositiveInfinity;
+                    foreach (Vector3[] section in sole)
+                    {
+                        Vector3 edge = LowestSolePoint(section, vertical, out float height);
+                        if (height >= lowest) continue;
+                        lowest = height;
+                        pivot = edge;
+                    }
+                    plant.Ankle += Vector3.ProjectOnPlane(
+                        plant.PreviousFootPose.MultiplyVector(pivot) - pose.MultiplyVector(pivot), Vector3.up);
+                    plant.Elapsed += seconds;
+                }
+                else if (support >= acquireSupport && reach > 0.04f && plant.PreviousTarget.HasValue)
+                {
+                    // Enter support at the threshold crossing, not one whole render step late.
+                    Vector3 previous = plant.PreviousTarget.Value;
+                    float crossing = Mathf.InverseLerp(plant.PreviousSupport, support, acquireSupport);
+                    Vector3 approach = Vector3.ProjectOnPlane(target - previous, Vector3.up);
+                    plant.Elapsed = (1 - crossing) * seconds;
+                    plant.Ankle = target + Vector3.ClampMagnitude(
+                        approach * ((0.021f - plant.Elapsed) / seconds), 0.075f);
+                }
+                plant.PreviousTarget = target;
+                plant.PreviousSupport = support;
+                plant.PreviousFootPose = pose;
+            }
+            if (!plant.Ankle.HasValue) return target;
+            Vector3 correction = Vector3.ProjectOnPlane(plant.Ankle.Value - target, Vector3.up);
+            float blend = Mathf.SmoothStep(0, 1, plant.Elapsed / 0.040f) *
+                Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.1f, 0.8f, support)) * weight;
+            return target + Vector3.ClampMagnitude(correction, 0.11f) * blend;
+        }
+
+        private static float SprintGroundOffset(Transform foot, Vector3[][] sole, Vector3 target, ref float support)
+        {
+            if (support == 0) return 0;
+            float gap = SoleClearance(foot, sole, target - foot.position);
+            if (float.IsPositiveInfinity(gap))
+            {
+                support = 0;
+                return 0;
+            }
+            return Mathf.Clamp(0.005f - gap, -0.15f, 0.10f) * support;
+        }
+
+        private static float SprintSupportDrop(Transform thigh, Transform knee, Transform foot, Vector3 target,
+            float reach, float support)
+        {
+            if (support == 0) return 0;
+            // Reserve knee bend during loading but give it back as the leg extends behind the hips.
+            float loading = Mathf.SmoothStep(1, 0, Mathf.InverseLerp(0.075f, 0.23f, reach)) *
+                Mathf.SmoothStep(0, 1, Mathf.InverseLerp(-0.24f, 0.035f, reach));
+            float flexion = Mathf.Lerp(23, 42, loading) * Mathf.Deg2Rad;
+            float thighLength = Vector3.Distance(thigh.position, knee.position);
+            float shinLength = Vector3.Distance(knee.position, foot.position);
+            float limitSquared = thighLength * thighLength + shinLength * shinLength +
+                2 * thighLength * shinLength * Mathf.Cos(flexion);
+            Vector3 fromAnkle = thigh.position - target;
+            float verticalReach = Mathf.Sqrt(Mathf.Max(0, limitSquared - fromAnkle.x * fromAnkle.x - fromAnkle.z * fromAnkle.z));
+            return Mathf.Clamp(fromAnkle.y - verticalReach, 0, 0.085f) * support;
+        }
+
+        private void FitSprintLeg(Transform thigh, Transform knee, Transform foot, Transform toes, Vector3 target,
+            float heightBelowOtherFoot, float weight)
+        {
+            Quaternion heading = foot.rotation;
+            Vector3 hint = knee.position;
+            float support = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.01f, 0.08f, heightBelowOtherFoot));
+            if (support > 0)
+            {
+                Vector3 axis = (target - thigh.position).normalized;
+                Vector3 bend = Vector3.ProjectOnPlane(hint - thigh.position, axis);
+                Vector3 toeHeading = Vector3.ProjectOnPlane(toes.position - foot.position, transform.up);
+                Vector3 toeBend = Vector3.ProjectOnPlane(toeHeading, axis).normalized;
+                float toeForward = Mathf.SmoothStep(0, 1,
+                    Mathf.InverseLerp(0.035f, 0.075f, Vector3.Dot(toeHeading, transform.forward)));
+                if (Vector3.Dot(bend, toeBend) > 0)
+                    hint = thigh.position + Vector3.Slerp(bend, toeBend * bend.magnitude,
+                        0.78f * weight * support * toeForward);
+            }
+            RifleArmIK.Solve(thigh, knee, foot, target, hint, extensionMargin: 0.01f);
+            foot.rotation = heading;
+        }
+
         private void GroundWalkingPose(float seconds)
         {
-            if (leftSole == null) CacheWalkingSoles();
+            if (leftSole == null) CacheSoles();
             float leftGap = SoleClearance(leftFoot, leftSole);
             float rightGap = SoleClearance(rightFoot, rightSole);
             bool leftGrounded = !float.IsPositiveInfinity(leftGap);
@@ -342,11 +537,11 @@ namespace Shanhe.Prototype
             walkSupportSide = Mathf.Lerp(walkSupportSide, support, 1 - Mathf.Exp(-seconds / 0.045f));
         }
 
-        private void CacheWalkingSoles()
+        private void CacheSoles()
         {
             var skin = Array.Find(GetComponentsInChildren<SkinnedMeshRenderer>(), part => part.name == "Layered shoe soles");
             if (skin == null)
-                throw new InvalidOperationException("Grounded walking requires the rifleman's skinned shoe soles.");
+                throw new InvalidOperationException("Grounded locomotion requires the rifleman's skinned shoe soles.");
             Vector3[] vertices = skin.sharedMesh.vertices;
             BoneWeight[] weights = skin.sharedMesh.boneWeights;
             Transform[] bones = skin.bones;
@@ -358,13 +553,13 @@ namespace Shanhe.Prototype
                 int index = weights[i].boneIndex0;
                 Transform bone = bones[index];
                 if (weights[i].weight0 < 0.999f || (bone != leftFoot && bone != rightFoot))
-                    throw new InvalidOperationException("Grounded walking requires rigidly skinned soles on both feet.");
+                    throw new InvalidOperationException("Grounded locomotion requires rigidly skinned soles on both feet.");
                 (bone == leftFoot ? left : right).Add(bindPoses[index].MultiplyPoint3x4(vertices[i]));
             }
             if (left.Count == 0 || right.Count == 0)
-                throw new InvalidOperationException("Grounded walking requires sole geometry on both feet.");
-            leftSole = SplitSole(left, leftFoot.InverseTransformPoint(RequiredBone(HumanBodyBones.LeftToes).position));
-            rightSole = SplitSole(right, rightFoot.InverseTransformPoint(RequiredBone(HumanBodyBones.RightToes).position));
+                throw new InvalidOperationException("Grounded locomotion requires sole geometry on both feet.");
+            leftSole = SplitSole(left, leftFoot.InverseTransformPoint(leftToes.position));
+            rightSole = SplitSole(right, rightFoot.InverseTransformPoint(rightToes.position));
         }
 
         private static Vector3[][] SplitSole(List<Vector3> sole, Vector3 toe)
@@ -386,29 +581,35 @@ namespace Shanhe.Prototype
             return Array.ConvertAll(sections, section => section.ToArray());
         }
 
-        private static float SoleClearance(Transform foot, Vector3[][] sole)
+        private static float SoleClearance(Transform foot, Vector3[][] sole, Vector3 offset = default)
         {
             Matrix4x4 pose = foot.localToWorldMatrix;
             Vector3 vertical = new Vector3(pose.m10, pose.m11, pose.m12);
             float clearance = float.PositiveInfinity;
             foreach (Vector3[] section in sole)
             {
-                Vector3 lowest = default;
-                float lowestHeight = float.PositiveInfinity;
-                foreach (Vector3 point in section)
-                {
-                    float height = Vector3.Dot(point, vertical);
-                    if (height >= lowestHeight) continue;
-                    lowest = point;
-                    lowestHeight = height;
-                }
                 if (section.Length == 0) continue;
-                Vector3 contact = pose.MultiplyPoint3x4(lowest);
+                Vector3 lowest = LowestSolePoint(section, vertical, out _);
+                Vector3 contact = pose.MultiplyPoint3x4(lowest) + offset;
                 if (Physics.Raycast(contact + Vector3.up * 0.12f, Vector3.down, out RaycastHit ground,
                     0.42f, 1, QueryTriggerInteraction.Ignore))
                     clearance = Mathf.Min(clearance, contact.y - ground.point.y);
             }
             return clearance;
+        }
+
+        private static Vector3 LowestSolePoint(Vector3[] section, Vector3 vertical, out float height)
+        {
+            Vector3 lowest = default;
+            height = float.PositiveInfinity;
+            foreach (Vector3 point in section)
+            {
+                float candidate = Vector3.Dot(point, vertical);
+                if (candidate >= height) continue;
+                lowest = point;
+                height = candidate;
+            }
+            return lowest;
         }
 
         public void BindFirstPersonRifle(Transform weapon)
@@ -641,6 +842,8 @@ namespace Shanhe.Prototype
             leftShoulderPosition = leftShoulder.localPosition;
         }
 
+        internal void PlayCombatRecoil() => combatRecoilAt = Time.time;
+
         private void PoseHands(float seconds = 0)
         {
 #if UNITY_EDITOR
@@ -656,14 +859,15 @@ namespace Shanhe.Prototype
             leftShoulder.localPosition = leftShoulderPosition;
             rightEye.localRotation = rightEyePose;
             leftEye.localRotation = leftEyePose;
-            if (walkWeightBlend > 0)
+            if (sprintCarryBlend > 0 || walkWeightBlend > 0)
             {
                 spine.localRotation = spinePose;
-                spine.rotation = Quaternion.AngleAxis(3 * walkWeightBlend,
+                spine.rotation = Quaternion.AngleAxis(10 * sprintCarryBlend + 3 * walkWeightBlend,
                     transform.right) * spine.rotation;
                 spine.rotation = Quaternion.AngleAxis(-3.2f * walkSupportSide * walkWeightBlend, transform.forward) *
                     spine.rotation;
             }
+            if (sprintCarryBlend > 0 && combatStance == Stance.Standing) FitSprintStance(seconds);
             // This rig parents its thighs to the spine, so measure soles after the lean.
             if (walkWeightBlend > 0) GroundWalkingPose(seconds);
             else walkSupportSide = 0;
@@ -674,6 +878,8 @@ namespace Shanhe.Prototype
                 headBone.rotation = Quaternion.Slerp(headBone.rotation, transform.rotation * headFacingFrame,
                     Mathf.Lerp(0.65f, 0.45f, walkWeightBlend) * moving * (1 - AimBlend));
             }
+            Pose carry = hasControlledAimHeading && AimBlend > 0
+                ? new Pose(chest.TransformPoint(rifleCarryPosition), chest.rotation * rifleCarryRotation) : default;
             if (AimBlend > 0)
             {
                 chest.rotation = Quaternion.AngleAxis(15 * AimBlend, transform.right) *
@@ -709,7 +915,10 @@ namespace Shanhe.Prototype
             }
             else
             {
-                Rifle.SetLocalPositionAndRotation(rifleCarryPosition, rifleCarryRotation);
+                if (hasControlledAimHeading && AimBlend > 0)
+                    Rifle.SetPositionAndRotation(carry.position, carry.rotation);
+                else
+                    Rifle.SetLocalPositionAndRotation(rifleCarryPosition, rifleCarryRotation);
                 if (combatWeapon != null)
                 {
                     float moving = movingCarryBlend * (1 - AimBlend);
@@ -718,6 +927,13 @@ namespace Shanhe.Prototype
                     Rifle.rotation = Quaternion.AngleAxis(25 * moving, transform.up) * Rifle.rotation;
                     Rifle.position += pivot - Rifle.TransformPoint(grip);
                     Rifle.position += transform.TransformVector(new Vector3(-0.025f, 0.045f, -0.07f)) * moving;
+                    if (sprintCarryBlend > 0)
+                    {
+                        pivot = Rifle.TransformPoint(grip);
+                        Rifle.rotation *= Quaternion.Euler(11 * sprintCarryBlend, 0, 0);
+                        Rifle.position += pivot - Rifle.TransformPoint(grip) -
+                            transform.forward * (0.04f * sprintCarryBlend);
+                    }
                 }
             }
             if (AimBlend > 0 && !firstPerson)
@@ -727,12 +943,17 @@ namespace Shanhe.Prototype
                 Vector3 position = shoulder + transform.forward * 0.556f + transform.up * 0.047f;
                 Rifle.SetPositionAndRotation(
                     Vector3.Lerp(Rifle.position, position, AimBlend) +
-                        transform.up * (Mathf.Sin(Mathf.PI * AimBlend) * 0.1f),
+                        transform.up * (Mathf.Sin(Mathf.PI * AimBlend) * (hasControlledAimHeading ? 0.02f : 0.1f)),
                     Quaternion.Slerp(Rifle.rotation, heading, AimBlend));
             }
-            if (!firstPerson && rifleAction != null && combatWeaponState != null) rifleAction.Refresh(combatWeaponState);
             if (AimBlend > 0 && !firstPerson && (combatWeapon == null || combatStance == Stance.Standing))
                 FitAimingEye();
+            if (!firstPerson && combatWeapon != null)
+            {
+                float recoil = 1 - Mathf.SmoothStep(0, 1, (Time.time - combatRecoilAt) / 0.17f);
+                if (recoil > 0) ApplyCombatRecoil(recoil);
+            }
+            if (!firstPerson && rifleAction != null && combatWeaponState != null) rifleAction.Refresh(combatWeaponState);
             float operating = rifleAction != null ? rifleAction.HandWeight : 0;
             Quaternion carryHandFrame = Quaternion.LookRotation(new Vector3(0, -0.73f, 0.68f), Vector3.right) *
                 Quaternion.Inverse(rightGripFrame);
@@ -761,9 +982,9 @@ namespace Shanhe.Prototype
                     transform.up * (combatWeapon != null && combatStance == Stance.Prone ? -0.18f : 0.07f) -
                     transform.forward * 0.1f;
             float aimingElbowLimit = firstPerson || combatWeapon == null || combatStance != Stance.Standing ? 100 : 76;
-            SolveArm(rightUpper, rightLower, RightHand, RightGrip,
-                Vector3.Lerp(Rifle.TransformPoint(rightElbowHint), elbow, AimBlend), -transform.up,
-                Mathf.Lerp(64.8f, aimingElbowLimit, AimBlend));
+            Vector3 elbowHint = Vector3.Lerp(Rifle.TransformPoint(rightElbowHint), elbow, AimBlend);
+            float elbowLimit = Mathf.Lerp(64.8f, aimingElbowLimit, AimBlend);
+            SolveArm(rightUpper, rightLower, RightHand, RightGrip, elbowHint, -transform.up, elbowLimit);
             Quaternion rightHandHeading = Quaternion.Slerp(Rifle.rotation * handFrame, operatingHandFrame, operating);
             if (firstPerson)
             {
@@ -787,21 +1008,31 @@ namespace Shanhe.Prototype
             Vector3 palm = Rifle.rotation * handFrame * rightGripFrame * Vector3.forward;
             Vector3 forearm = (RightHand.position - rightLower.position).normalized;
             float excessBend = Vector3.Angle(forearm, palm) - 54.8f;
-            if (excessBend > 0 && operating == 0 && (combatWeapon == null || AimBlend < 1))
+            if (!firstPerson && hasControlledAimHeading && AimBlend > 0 && excessBend > 0 && operating == 0)
+            {
+                Vector3 corrected = Vector3.RotateTowards(palm, forearm, excessBend * Mathf.Deg2Rad, 0);
+                Vector3 contact = RightGrip + rightHandHeading * rightPalmAnchor;
+                rightHandHeading = Quaternion.FromToRotation(palm, corrected) * rightHandHeading;
+                RightGrip = contact - rightHandHeading * rightPalmAnchor;
+                SolveArm(rightUpper, rightLower, RightHand, RightGrip, elbowHint, -transform.up, elbowLimit);
+            }
+            else if (excessBend > 0 && operating == 0 && (combatWeapon == null || AimBlend < 1))
             {
                 // Counter-rotate the carry about its fixed grip instead of over-bending the wrist.
                 Vector3 corrected = Vector3.RotateTowards(palm, forearm, excessBend * Mathf.Deg2Rad, 0);
                 Rifle.rotation = Quaternion.FromToRotation(palm, corrected) * Rifle.rotation;
                 Rifle.position += RightGrip - Rifle.TransformPoint(rightGripLocal);
+                rifleAction?.RefreshMuzzleTrace();
             }
-            LeftGrip = Rifle.TransformPoint(new Vector3(-0.064f, -0.069f,
-                firstPerson ? 0.06f : Mathf.Lerp(0.245f, 0.19f, AimBlend)));
+            float supportGrip = firstPerson ? 0.06f :
+                Mathf.Lerp(Mathf.Lerp(0.245f, 0.075f, sprintCarryBlend), 0.19f, AimBlend);
+            LeftGrip = Rifle.TransformPoint(new Vector3(-0.064f, -0.069f, supportGrip));
             Vector3 supportElbow = firstPerson ? Rifle.parent.TransformPoint(new Vector3(-0.34f, -0.32f, 0.2f)) :
                 leftUpper.position - transform.right * 0.6f -
                     transform.up * 0.1f + transform.forward * 0.15f;
             SolveArm(leftUpper, leftLower, LeftHand, LeftGrip,
                 Vector3.Lerp(Rifle.TransformPoint(leftElbowHint), supportElbow, AimBlend));
-            RightHand.rotation = firstPerson ? rightHandHeading :
+            RightHand.rotation = firstPerson || (hasControlledAimHeading && AimBlend > 0) ? rightHandHeading :
                 Quaternion.Slerp(Rifle.rotation * handFrame, operatingHandFrame, operating);
             LeftHand.rotation = Quaternion.LookRotation(Rifle.right + Rifle.up * 0.2f, -Rifle.up) *
                 Quaternion.Inverse(leftGripFrame);
@@ -866,6 +1097,20 @@ namespace Shanhe.Prototype
                         KeepLoadingDigitOutside(0, operatingThumb[2], top, rifleAction.ClipUp, rifleAction.ClipSide, 42);
                 }
             }
+        }
+
+        private void ApplyCombatRecoil(float recoil)
+        {
+            Vector3 shoulderKick = (-transform.forward * 0.034f + transform.up * 0.012f) * recoil;
+            Quaternion shoulderTilt = Quaternion.AngleAxis(-3 * recoil, transform.right);
+            chest.rotation = shoulderTilt * chest.rotation;
+            rightShoulder.SetPositionAndRotation(rightShoulder.position + shoulderKick,
+                shoulderTilt * rightShoulder.rotation);
+            leftShoulder.position += shoulderKick * 0.4f;
+            Vector3 pivot = new Vector3(0, 0, -0.27f);
+            Vector3 grip = Rifle.TransformPoint(pivot);
+            Rifle.rotation = Quaternion.AngleAxis(-5 * recoil, Rifle.right) * Rifle.rotation;
+            Rifle.position += grip - Rifle.TransformPoint(pivot) + shoulderKick;
         }
 
         private void CacheLoadingDigitSkin()

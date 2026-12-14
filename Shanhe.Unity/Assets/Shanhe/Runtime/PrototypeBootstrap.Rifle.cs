@@ -10,6 +10,7 @@ namespace Shanhe.Prototype
         private readonly RaycastHit[] barrelHits = new RaycastHit[16];
         private readonly Collider[] barrelOverlaps = new Collider[16];
         private bool requestedAim;
+        private bool worldRifleAiming;
         private bool cycleStartedAimed;
         private double firstPersonCycleEndsAt = double.NegativeInfinity;
         private Vector3 RifleMuzzlePoint => DetailedCharacters ? PrototypeArt.ServiceRifleMuzzle : PrototypeArt.PrototypeRifleMuzzle;
@@ -106,6 +107,7 @@ namespace Shanhe.Prototype
             MuzzleBlocked = BarrelBlocked(controlled, controlled.Eye, readyMuzzle) ||
                 BarrelBlocked(controlled, controlled.Eye, actionMuzzle);
             isAiming = aim && !MuzzleBlocked;
+            worldRifleAiming = (aim || anchoredCycle) && !MuzzleBlocked;
             if (MuzzleBlocked) sightBlend = 0;
             view.fieldOfView = Mathf.Lerp(72, 48, sightBlend) + (anchoredCycle && !MuzzleBlocked ? 4 * cyclePose : 0);
             if (viewmodelCamera != null)

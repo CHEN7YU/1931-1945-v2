@@ -350,7 +350,7 @@ namespace Shanhe.Prototype
             {
                 SoldierActor actor = actors[i];
                 if (!actor.Friendly) actor.State.Tick(seconds);
-                actor.StepVisuals(seconds);
+                actor.StepVisuals(seconds, actor == controlled && worldRifleAiming && !Simulation.InputLocked);
                 if (actor != controlled && actor.State.IsAlive)
                 {
                     SquadMoveOrder order = actor.Friendly && controlled != null ?
@@ -689,6 +689,7 @@ namespace Shanhe.Prototype
             requireNeutralInput = true;
             isAiming = false;
             requestedAim = false;
+            worldRifleAiming = false;
             cycleStartedAimed = false;
             firstPersonCycleEndsAt = double.NegativeInfinity;
             MuzzleBlocked = false;
@@ -760,16 +761,11 @@ namespace Shanhe.Prototype
         public void ResolveShot(SoldierActor shooter, Vector3 origin, Vector3 direction)
         {
             feedback.Shot(shooter, controlled);
-            ServiceRifleAction action = shooter == controlled && viewRifle != null
-                ? viewRifle.GetComponent<ServiceRifleAction>() : null;
-            if (action == null && shooter.RefinedVisual != null)
-                action = shooter.RefinedVisual.Rifle.GetComponent<ServiceRifleAction>();
-            if (action == null)
-            {
-                KevinSkirmishStudy study = shooter.GetComponent<KevinSkirmishStudy>();
-                if (study != null) action = study.Rifle.GetComponent<ServiceRifleAction>();
-            }
-            if (action != null) action.PlayMuzzleEffects();
+            bool playerShot = shooter == controlled;
+            ServiceRifleAction worldAction = shooter.WorldRifleAction;
+            bool showPlayerWorldShot = playerShot && shooter.WorldModelVisible && worldAction != null;
+            ServiceRifleAction action = playerShot && !showPlayerWorldShot && viewRifle != null
+                ? viewRifle.GetComponent<ServiceRifleAction>() : worldAction;
             Vector3 end = origin + direction * RifleShotRange;
             if (RaycastShot(origin, direction, out RaycastHit hit))
             {
@@ -792,9 +788,12 @@ namespace Shanhe.Prototype
             line.startWidth = 0.025f;
             line.endWidth = 0.01f;
             line.positionCount = 2;
-            line.SetPosition(0, origin);
+            // The body and viewmodel have different muzzles but share the same impact.
+            line.SetPosition(0, showPlayerWorldShot ? shooter.Muzzle : origin);
             line.SetPosition(1, end);
             traces.Add(new ShotTrace { Line = line, Until = Time.time + 0.08f });
+            if (showPlayerWorldShot) shooter.RefinedVisual.PlayCombatRecoil();
+            if (action != null) action.PlayMuzzleEffects(showPlayerWorldShot ? line : null);
         }
 
         public void SetPause(bool pause)
@@ -810,6 +809,7 @@ namespace Shanhe.Prototype
             xPressedAt = -1;
             requestedAim = false;
             isAiming = false;
+            worldRifleAiming = false;
             cycleStartedAimed = false;
             if (pause && controlled != null && !controlled.State.Weapon.IsCycling)
                 firstPersonCycleEndsAt = double.NegativeInfinity;

@@ -33,6 +33,7 @@ namespace Shanhe.Prototype
         private ParticleSystem muzzleSmoke;
         private bool firstPersonViewmodel;
         private float muzzleFlashRemaining;
+        private LineRenderer muzzleTrace;
         private bool ejectedThisCycle;
         private readonly List<EjectedCase> ejectedCases = new List<EjectedCase>();
         private struct EjectedCase
@@ -97,8 +98,9 @@ namespace Shanhe.Prototype
             loadingClip.gameObject.SetActive(false);
         }
 
-        public void PlayMuzzleEffects()
+        public void PlayMuzzleEffects(LineRenderer trace = null)
         {
+            muzzleTrace = trace;
             if (muzzleFlash != null)
             {
                 muzzleFlash.enabled = true;
@@ -107,10 +109,23 @@ namespace Shanhe.Prototype
             if (muzzleSmoke != null) muzzleSmoke.Play();
         }
 
+        internal void SetShotEffectsVisible(bool visible)
+        {
+            if (muzzleFlash != null) muzzleFlash.forceRenderingOff = !visible;
+            if (muzzleTrace != null) muzzleTrace.enabled = visible;
+        }
+
+        internal void RefreshMuzzleTrace()
+        {
+            if (muzzleTrace != null)
+                muzzleTrace.SetPosition(0, transform.TransformPoint(PrototypeArt.ServiceRifleMuzzle));
+        }
+
         public void Refresh(WeaponState state, float afterCycle = float.PositiveInfinity)
         {
             if (state == null) throw new ArgumentNullException(nameof(state));
             if (bolt == null) throw new InvalidOperationException("The rifle needs a separate moving bolt.");
+            RefreshMuzzleTrace();
             float phase = state.IsCycling ? 1 - state.CycleRemaining / WeaponState.CycleDuration : 0;
             if (state.IsCycling && phase >= (firstPersonViewmodel ? FirstPersonCasingRelease : 0.52f) && !ejectedThisCycle)
             {

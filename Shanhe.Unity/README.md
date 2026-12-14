@@ -391,6 +391,17 @@ sandbox and defense drill now reuse the street's skinned character prototypes.
 There is no save-game persistence between entries. Existing standalone review
 folders remain unchanged.
 
+When a controlled rifleman is shown in a third-person review camera, holding
+aim raises the rifle to the shoulder and aligns it with the player's view.
+The barrel follows the raise and release without swinging above the aim
+line. A standing sprint leans the body forward, tucks the rifle with both
+hands, and matches stride cadence to actual travel above jogging speed.
+The controlled third-person sprint keeps narrow steps from crossing without
+pushing every landing outward. Each supporting sole follows the street
+collider and holds briefly while the boot rolls from heel to toe. The hips
+adjust to keep the supporting knee from locking, then ease back up through
+push-off. The lifted leg keeps its authored swing. Chest twist stays subdued,
+and the pose unwinds as the player brakes without changing speed or acceleration.
 Controlled slow walking checks the rigidly skinned soles against the ground,
 adjusts pelvis height and shifts the torso toward the supporting foot without
 changing movement speed. A brisk forward walk keeps the authored walking
@@ -398,6 +409,10 @@ cycle instead of mixing in the jog, and retimes its cadence to travel.
 These adjustments blend out when stopping, aiming,
 crouching or sprinting. They do not lock the feet horizontally or replace the
 authored gait or its transitions.
+Keeping aim held after an aimed shot preserves that pose through the bolt
+cycle. The tracer and flash start at the visible muzzle and follow the brief
+rifle and shoulder recoil. Hip fire remains available; this changes neither
+first-person handling nor the hit ray.
 
 ### First-person hand correction (2026-11-25)
 

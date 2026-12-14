@@ -117,6 +117,7 @@ namespace Shanhe.Prototype
             if (serviceFlashMaterial == null)
             {
                 serviceFlashMaterial = Solid("Rifle muzzle flash", new Color(1, 0.34f, 0.06f), 0, 0.2f);
+                serviceFlashMaterial.EnableKeyword("_EMISSION");
                 serviceFlashMaterial.SetColor("_EmissionColor", new Color(1, 0.28f, 0.035f) * 4);
             }
             if (fullerViewmodel && serviceViewFlashMaterial == null)
