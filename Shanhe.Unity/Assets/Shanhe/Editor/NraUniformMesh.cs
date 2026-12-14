@@ -4,16 +4,20 @@ using UnityEngine;
 
 namespace Shanhe.Editor
 {
-    internal sealed class NraUniformMesh
+    internal sealed partial class NraUniformMesh
     {
         private readonly Transform root;
         private readonly Transform[] bones;
+        private readonly bool officer;
+        private readonly bool infantryStudy;
+        private bool IsStudy => officer || infantryStudy;
         private readonly List<Vector3> vertices = new List<Vector3>();
         private readonly List<Vector2> uv = new List<Vector2>();
         private readonly List<BoneWeight> weights = new List<BoneWeight>();
         private readonly List<int> triangles = new List<int>();
         private const int Sides = 48;
         private const float CuffBack = 0.055f;
+        private const float ChestPocketCenterY = 1.283f;
         private static readonly float[] Heights = { 0.79f, 0.805f, 0.85f, 0.9f, 0.96f, 1.02f, 1.07f,
             1.12f, 1.18f, 1.24f, 1.3f, 1.36f, 1.41f, 1.45f, 1.49f, 1.515f };
         private static readonly float[] Widths = { 0.205f, 0.208f, 0.203f, 0.197f, 0.187f, 0.179f, 0.178f,
@@ -23,11 +27,24 @@ namespace Shanhe.Editor
         private static readonly float[] HelmetY = { 1.819f, 1.813f, 1.799f, 1.779f, 1.755f, 1.729f, 1.703f, 1.681f, 1.664f, 1.66f };
         private static readonly float[] HelmetX = { 0.001f, 0.038f, 0.068f, 0.087f, 0.096f, 0.1f, 0.101f, 0.102f, 0.107f, 0.115f };
         private static readonly float[] HelmetZ = { 0.002f, 0.048f, 0.083f, 0.105f, 0.118f, 0.123f, 0.123f, 0.124f, 0.135f, 0.143f };
+        private static readonly float[] CapY = { 1.699f, 1.705f, 1.737f, 1.749f, 1.785f, 1.798f, 1.801f, 1.801f };
+        private static readonly float[] CapX = { 0.096f, 0.101f, 0.103f, 0.109f, 0.125f, 0.120f, 0.100f, 0 };
+        private static readonly float[] CapZ = { 0.104f, 0.111f, 0.114f, 0.122f, 0.137f, 0.130f, 0.112f, 0 };
+        private static readonly Vector3[] NraCapProfile =
+        {
+            new Vector3(0.096f, 1.699f, 0.104f), new Vector3(0.101f, 1.705f, 0.111f),
+            new Vector3(0.102f, 1.735f, 0.114f), new Vector3(0.110f, 1.749f, 0.121f),
+            new Vector3(0.125f, 1.761f, 0.132f), new Vector3(0.131f, 1.773f, 0.139f),
+            new Vector3(0.127f, 1.786f, 0.137f), new Vector3(0.112f, 1.797f, 0.123f),
+            new Vector3(0.088f, 1.809f, 0.098f), new Vector3(0.052f, 1.816f, 0.057f)
+        };
 
-        internal NraUniformMesh(Transform root, Transform[] bones)
+        internal NraUniformMesh(Transform root, Transform[] bones, bool officer = false, bool infantryStudy = false)
         {
             this.root = root;
             this.bones = bones;
+            this.officer = officer;
+            this.infantryStudy = infantryStudy;
         }
 
         internal Vector3 Bone(string name) => root.InverseTransformPoint(bones[Index(name)].position);
@@ -71,14 +88,10 @@ namespace Shanhe.Editor
             for (int row = 0; row <= 96; row++)
             {
                 float y = Mathf.Lerp(Heights[0], Heights[Heights.Length - 1], row / 96f);
-                Profile(y, out float width, out float depth);
                 for (int side = 0; side <= Sides; side++)
                 {
                     float angle = side * Mathf.PI * 2 / Sides;
-                    float fold = Fold(angle, y);
-                    float x = Mathf.Sin(angle) * (width + fold);
-                    float z = Mathf.Cos(angle) * (depth + fold) - 0.012f;
-                    Vertex(new Vector3(x, y, z), new Vector2(side / (float)Sides, y * 1.2f), TorsoWeight(y));
+                    Vertex(CoatSurface(angle, y), new Vector2(side / (float)Sides, y * 1.2f), TorsoWeight(y));
                     if (row > 0 && side < Sides)
                     {
                         int a = first + (row - 1) * (Sides + 1) + side;
@@ -86,6 +99,7 @@ namespace Shanhe.Editor
                     }
                 }
             }
+            if (IsStudy) TunicHem();
             foreach (string side in new[] { "L", "R" })
             {
                 Vector3 shoulder = Bone(side + " UpperArm");
@@ -108,9 +122,7 @@ namespace Shanhe.Editor
                 Vector3 along = (t < 0.52f ? elbow - shoulder : wrist - elbow).normalized;
                 Vector3 across = Vector3.Cross(along, Vector3.forward).normalized;
                 Vector3 front = Vector3.Cross(across, along).normalized;
-                float radius = Mathf.Lerp(0.069f, 0.038f, t);
-                radius *= Mathf.Lerp(0.65f, 1, Mathf.SmoothStep(0, 1, t / 0.15f));
-                radius += 0.004f * Mathf.Exp(-Mathf.Pow((t - 0.42f) / 0.25f, 2));
+                float radius = SleeveRadius(t);
                 float elbowFold = Mathf.Exp(-Mathf.Pow((t - 0.56f) / 0.22f, 2));
                 float blend = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.36f, 0.68f, t));
                 for (int col = 0; col <= Sides; col++)
@@ -119,6 +131,7 @@ namespace Shanhe.Editor
                     float crease = Mathf.Sin(a * 7 + t * 38) * 0.0015f +
                         Mathf.Sin(t * 48 + Mathf.Sin(a) * 2.4f) * 0.005f * elbowFold *
                         (0.35f + 0.65f * Mathf.Pow(Mathf.Max(0, Mathf.Cos(a)), 2));
+                    if (IsStudy) crease = SleeveDrape(t, a, side == "L");
                     BoneWeight binding = Weight(side + " UpperArm", side + " Forearm", blend);
                     if (t < 0.2f) binding = Weight("Spine2", side + " UpperArm", Mathf.SmoothStep(0, 1, t / 0.2f));
                     Vertex(center + (across * Mathf.Cos(a) + front * Mathf.Sin(a)) * (radius + crease),
@@ -133,7 +146,11 @@ namespace Shanhe.Editor
             }
         }
 
-        internal void Trousers()
+        private static float SleeveRadius(float t) =>
+            Mathf.Lerp(0.069f, 0.038f, t) * Mathf.Lerp(0.65f, 1, Mathf.SmoothStep(0, 1, t / 0.15f)) +
+            0.004f * Mathf.Exp(-Mathf.Pow((t - 0.42f) / 0.25f, 2));
+
+        internal void Trousers(bool tailoredThighs = false)
         {
             foreach (string side in new[] { "L", "R" })
             {
@@ -142,13 +159,40 @@ namespace Shanhe.Editor
                 Vector3 ankle = Bone(side + " Foot");
                 Vector3 cuff = Vector3.Lerp(ankle, knee, Mathf.InverseLerp(ankle.y, knee.y, 0.44f));
                 int first = vertices.Count;
-                for (int row = 0; row <= 22; row++)
+                int rows = IsStudy ? 64 : 22;
+                for (int row = 0; row <= rows; row++)
                 {
-                    float t = row / 22f;
+                    float t = row / (float)rows;
                     Vector3 center = t < 0.58f ? Vector3.Lerp(hip + Vector3.up * 0.08f, knee, t / 0.58f) :
                         Vector3.Lerp(knee, cuff, (t - 0.58f) / 0.42f);
                     float width = Mathf.Lerp(0.115f, 0.058f, t);
                     float depth = Mathf.Lerp(0.133f, 0.055f, t);
+                    if (officer)
+                    {
+                        float fullness = Bell(t - 0.31f, 0.24f);
+                        width += (tailoredThighs ? 0.015f : 0.028f) * fullness;
+                        depth += (tailoredThighs ? 0.006f : 0.012f) * fullness;
+                        center.x += Mathf.Sign(hip.x) * (tailoredThighs ? 0.006f : 0.010f) * fullness;
+                    }
+                    else if (infantryStudy)
+                    {
+                        float fullness = Mathf.Exp(-Mathf.Pow((t - 0.48f) / 0.23f, 2));
+                        width += (tailoredThighs ? 0.005f : 0.012f) * fullness;
+                        depth += (tailoredThighs ? 0.004f : 0.008f) * fullness;
+                    }
+                    if (tailoredThighs)
+                    {
+                        float taper = Ease(0.09f, 0.26f, t) * (1 - Ease(0.55f, 0.73f, t));
+                        float kneeTaper = Bell(t - 0.53f, 0.085f);
+                        width -= taper * (officer ? 0.013f : 0.011f) + 0.005f * kneeTaper;
+                        depth -= taper * (officer ? 0.017f : 0.013f) + 0.004f * kneeTaper;
+                        if (officer)
+                        {
+                            float breechTaper = Bell(t - 0.47f, 0.093f);
+                            width -= 0.010f * breechTaper;
+                            depth -= 0.007f * breechTaper;
+                        }
+                    }
                     float wave = Mathf.Sin(t * 57) * 0.004f * Mathf.Sin(t * Mathf.PI);
                     BoneWeight binding = t < 0.25f ?
                         Weight("Pelvis", side + " Thigh", Mathf.SmoothStep(0, 1, t / 0.25f)) :
@@ -157,8 +201,23 @@ namespace Shanhe.Editor
                     {
                         float angle = col * Mathf.PI * 2 / Sides;
                         float fold = Mathf.Cos(angle * 7 + t * 25) * 0.004f;
-                        Vertex(center + new Vector3(Mathf.Sin(angle) * (width + wave + fold), 0,
-                            Mathf.Cos(angle) * (depth + wave + fold)),
+                        float drape = IsStudy ? TrouserDrape(t, angle, side == "L", tailoredThighs) : wave + fold;
+                        Vector3 point = center + new Vector3(Mathf.Sin(angle) * (width + drape), 0,
+                            Mathf.Cos(angle) * (depth + drape));
+                        if (IsStudy)
+                        {
+                            float inside = Ease(0.745f, 0.789f, point.y);
+                            if (inside > 0)
+                            {
+                                Profile(point.y, out float coatWidth, out _);
+                                Vector3 covered = point;
+                                covered.x = Mathf.Clamp(covered.x, -coatWidth + 0.008f, coatWidth - 0.008f);
+                                covered.z = Mathf.Clamp(covered.z, Back(covered.x, point.y) + 0.008f,
+                                    Front(covered.x, point.y) - 0.008f);
+                                point = Vector3.Lerp(point, covered, inside);
+                            }
+                        }
+                        Vertex(point,
                             new Vector2(col / (float)Sides * 0.7f, center.y * 1.7f),
                             binding);
                         if (row > 0 && col < Sides)
@@ -177,21 +236,34 @@ namespace Shanhe.Editor
             {
                 Vector3 ankle = Bone(side + " Foot");
                 Vector3 knee = Bone(side + " Calf");
+                Vector3 forward = infantryStudy
+                    ? Vector3.ProjectOnPlane(Bone(side + " Toe0") - ankle, Vector3.up).normalized
+                    : Vector3.forward;
+                Vector3 across = Vector3.Cross(Vector3.up, forward);
+                float inward = -Mathf.Sign(ankle.x);
                 int first = vertices.Count;
-                for (int row = 0; row <= 36; row++)
+                int rows = infantryStudy ? 108 : 36;
+                for (int row = 0; row <= rows; row++)
                 {
-                    float t = row / 36f;
+                    float t = row / (float)rows;
                     float y = Mathf.Lerp(0.09f, 0.455f, t);
                     Vector3 center = Vector3.Lerp(ankle, knee, Mathf.InverseLerp(ankle.y, knee.y, y));
                     center.y = y;
                     float radius = Mathf.Lerp(0.05f, 0.066f, Mathf.Sin(t * Mathf.PI * 0.65f));
+                    BoneWeight binding = Weight(side + " Foot", side + " Calf", Mathf.InverseLerp(0.1f, 0.22f, y));
                     for (int col = 0; col <= Sides; col++)
                     {
                         float u = col / (float)Sides;
                         float a = u * Mathf.PI * 2;
-                        float ridge = Mathf.Pow(0.5f + 0.5f * Mathf.Cos((t * 10 - u) * Mathf.PI * 2), 8) * 0.002f;
-                        Vertex(center + new Vector3(Mathf.Sin(a) * (radius + ridge), 0, Mathf.Cos(a) * (radius + ridge)),
-                            new Vector2(u, t * 1.5f), Weight(side + " Foot", side + " Calf", Mathf.InverseLerp(0.1f, 0.22f, y)));
+                        Vector2 section;
+                        if (infantryStudy)
+                            section = StudyCalfSection(t, a, u, inward);
+                        else
+                        {
+                            float ridge = Mathf.Pow(0.5f + 0.5f * Mathf.Cos((t * 10 - u) * Mathf.PI * 2), 8) * 0.002f;
+                            section = new Vector2(Mathf.Sin(a), Mathf.Cos(a)) * (radius + ridge);
+                        }
+                        Vertex(center + across * section.x + forward * section.y, new Vector2(u, t * 1.5f), binding);
                         if (row > 0 && col < Sides)
                         {
                             int p = first + (row - 1) * (Sides + 1) + col;
@@ -234,15 +306,384 @@ namespace Shanhe.Editor
             }
         }
 
-        internal void Helmet(bool type90 = false)
+        internal void OfficerBootFeet(bool sole)
+        {
+            foreach (string side in new[] { "L", "R" })
+            {
+                Vector3 ankle = Bone(side + " Foot");
+                Vector3 forward = Vector3.ProjectOnPlane(Bone(side + " Toe0") - ankle, Vector3.up).normalized;
+                Vector3 right = Vector3.Cross(Vector3.up, forward);
+                int first = vertices.Count;
+                const int upperRows = 36, soleRows = 4;
+                for (int row = 0; row <= (sole ? soleRows : upperRows); row++)
+                    for (int col = 0; col <= Sides; col++)
+                    {
+                        float u = col / (float)Sides, t = row / (float)(sole ? soleRows : upperRows);
+                        float z, x, y;
+                        if (sole)
+                        {
+                            float a = u * 2 * Mathf.PI;
+                            z = Mathf.Lerp(BootHeel, BootToe, 0.5f + 0.5f * Mathf.Cos(a));
+                            float outline = row == 0 ? 0.97f : row == soleRows ? 1f : 1.06f;
+                            x = Mathf.Sign(Mathf.Sin(a)) * BootHalfWidth(z) * outline;
+                            float arch = Bell(z - 0.012f, 0.037f) * 0.012f;
+                            y = Mathf.Lerp(0.010f + arch, BootWelt(z) + 0.001f, t);
+                        }
+                        else
+                        {
+                            z = Mathf.Lerp(BootHeel, BootToe, t);
+                            x = Mathf.Cos(u * Mathf.PI) * BootHalfWidth(z);
+                            y = BootUpperHeight(x, z);
+                        }
+                        Vector3 p = ankle + forward * z + right * x;
+                        p.y = y;
+                        Vertex(p, new Vector2(u, t), BootWeight(side, z));
+                        if (row > 0 && col < Sides)
+                        {
+                            int previous = first + (row - 1) * (Sides + 1) + col;
+                            Quad(previous + 1, previous, previous + Sides + 2, previous + Sides + 1);
+                        }
+                    }
+                if (sole)
+                {
+                    int center = vertices.Count;
+                    Vector3 bottom = ankle + forward * 0.02f;
+                    bottom.y = 0.022f;
+                    Vertex(bottom, new Vector2(0.5f, 0), BootWeight(side, 0.02f));
+                    for (int col = 0; col < Sides; col++)
+                    {
+                        triangles.Add(center);
+                        triangles.Add(first + col + 1);
+                        triangles.Add(first + col);
+                    }
+                }
+            }
+        }
+
+        internal void OfficerBootShafts()
+        {
+            const int shaftRows = 48;
+            foreach (string side in new[] { "L", "R" })
+            {
+                Vector3 ankle = Bone(side + " Foot");
+                Vector3 knee = Bone(side + " Calf");
+                int first = vertices.Count;
+                for (int row = 0; row <= shaftRows + 2; row++)
+                    for (int col = 0; col <= Sides; col++)
+                    {
+                        float t = Mathf.Clamp01(row / (float)shaftRows);
+                        float y = Mathf.Lerp(0.086f, 0.47f, t) - (row == shaftRows + 2 ? 0.011f : 0);
+                        Vector3 center = Vector3.Lerp(ankle, knee, Mathf.InverseLerp(ankle.y, knee.y, y));
+                        center.y = y;
+                        float a = col / (float)Sides * (2 * Mathf.PI);
+                        float front = 0.22f + 0.78f * Bell(Mathf.DeltaAngle(0, a * Mathf.Rad2Deg), 83f);
+                        float crease = t - Mathf.Sin(a + (side == "L" ? 0.3f : -0.3f)) * 0.06f;
+                        float ankleFold = front * (0.008f * Pleat(crease - 0.055f, 0.035f) +
+                            0.006f * Pleat(crease - 0.16f, 0.044f) + 0.004f * Pleat(crease - 0.25f, 0.057f));
+                        float cuff = 0.003f * Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.94f, 1, t)) -
+                            (row > shaftRows ? 0.004f : 0);
+                        float width = Mathf.Lerp(0.048f, 0.068f, Mathf.SmoothStep(0, 1, t)) + ankleFold + cuff;
+                        float depth = width + Mathf.Lerp(0.011f, 0.002f, t);
+                        Vertex(center + new Vector3(Mathf.Sin(a) * width, 0, Mathf.Cos(a) * depth),
+                            new Vector2(col / (float)Sides, t),
+                            Weight(side + " Foot", side + " Calf", Mathf.InverseLerp(0.1f, 0.22f, y)));
+                        if (row > 0 && col < Sides)
+                        {
+                            int p = first + (row - 1) * (Sides + 1) + col;
+                            Quad(p + 1, p, p + Sides + 2, p + Sides + 1);
+                        }
+                    }
+            }
+        }
+
+        internal void InfantryBootDetails()
+        {
+            foreach (string side in new[] { "L", "R" })
+            {
+                Vector3 ankle = Bone(side + " Foot");
+                Vector3 forward = Vector3.ProjectOnPlane(Bone(side + " Toe0") - ankle, Vector3.up).normalized;
+                Vector3 right = Vector3.Cross(Vector3.up, forward);
+                Vector3 LacePoint(float x, float z)
+                {
+                    Vector3 point = ankle + right * x + forward * z;
+                    point.y = BootUpperHeight(x, z) + 0.0022f;
+                    return point;
+                }
+                BoneWeight FootBinding(Vector3 point)
+                {
+                    float z = Vector3.Dot(point - ankle, forward);
+                    return BootWeight(side, z);
+                }
+                var lace = new List<Vector3>();
+                for (int i = 0; i < 6; i++)
+                {
+                    float z = Mathf.Lerp(0.015f, 0.115f, i / 5f);
+                    float width = Mathf.Lerp(0.018f, 0.022f, i / 5f);
+                    lace.Add(LacePoint((i % 2 == 0 ? -1 : 1) * width, z));
+                    lace.Add(LacePoint((i % 2 == 0 ? 1 : -1) * width, z + 0.008f));
+                }
+                Cord(lace, 0.0015f, FootBinding);
+                var toeSeam = new List<Vector3>();
+                for (int i = 0; i <= 16; i++)
+                {
+                    float u = Mathf.Lerp(-1, 1, i / 16f);
+                    toeSeam.Add(LacePoint(u * 0.035f, 0.134f + 0.006f * u * u));
+                }
+                Cord(toeSeam, 0.0008f, FootBinding);
+            }
+        }
+
+        private static float CapHalfWidth(int row, bool opposing) =>
+            opposing ? CapX[row] * 0.94f : NraCapProfile[row].x;
+
+        private static Vector3 CapPoint(int row, float angle, bool opposing)
+        {
+            float front = Mathf.Cos(angle);
+            float forehead = Mathf.Max(0, front);
+            float clearance = forehead * forehead * Mathf.Lerp(0.027f, 0, Mathf.InverseLerp(2, 4, row));
+            if (opposing)
+                return new Vector3(Mathf.Sin(angle) * CapHalfWidth(row, true),
+                    CapY[row] + Mathf.InverseLerp(2, 5, row) * (front * 0.014f + 0.007f),
+                    0.004f + front * CapZ[row] + clearance);
+            return NraCapPoint(row, angle);
+        }
+
+        private static Vector3 NraCapRing(float row)
+        {
+            int low = Mathf.Min(Mathf.FloorToInt(row), NraCapProfile.Length - 2);
+            return SmoothProfile(NraCapProfile[Mathf.Max(0, low - 1)], NraCapProfile[low],
+                NraCapProfile[low + 1], NraCapProfile[Mathf.Min(low + 2, NraCapProfile.Length - 1)], row - low);
+        }
+
+        private static Vector3 NraCapPoint(float row, float angle)
+        {
+            Vector3 ring = NraCapRing(row);
+            float front = Mathf.Cos(angle), side = Mathf.Abs(Mathf.Sin(angle));
+            float crown = Mathf.InverseLerp(2, 5, row);
+            float turn = Mathf.Abs(Mathf.DeltaAngle(0, angle * Mathf.Rad2Deg));
+            float folds = Pleat(turn - 44 - (row - 3) * 9, 10) +
+                0.85f * Pleat(turn - 95 + (row - 3) * 6, 12) +
+                0.76f * Pleat(turn - 148 - (row - 3) * 7, 11);
+            float crease = 0.012f * Bell(row - 3.85f, 1.40f) * Ease(12, 30, turn) * folds;
+            float frontGather = Ease(3.2f, 4.4f, row) * (1 - Ease(5.65f, 6.65f, row)) * Ease(3, 14, turn);
+            crease += 0.0065f * frontGather * Pleat(turn - 21 + 10 * (row - 5), 7.5f);
+            float droop = (0.013f * crown + 0.006f * Bell(row - 3.7f, 2.4f)) * side * side;
+            float forehead = Mathf.Max(0, front);
+            float foreAftPitch = (0.11f + 0.09f * crown) * front * ring.z;
+            float hairClearance = 0.026f * Mathf.Max(0, -front) * (1 - Ease(1, 4, row));
+            float clearance = forehead * forehead * Mathf.Lerp(0.027f, 0, Mathf.InverseLerp(2, 4, row));
+            return new Vector3(Mathf.Sin(angle) * (ring.x + crease),
+                ring.y + foreAftPitch - droop,
+                0.004f + front * (ring.z + crease) + clearance - 0.016f * crown - hairClearance);
+        }
+
+        internal void OfficerCap(bool opposing)
         {
             int first = vertices.Count;
-            for (int row = 0; row < HelmetY.Length; row++)
+            const int crownSubdivisions = 4;
+            int sides = opposing ? Sides : Sides * 2;
+            int rows = opposing ? CapY.Length - 1 : (NraCapProfile.Length - 1) * crownSubdivisions + 1;
+            for (int row = 0; row < rows; row++)
+                for (int col = 0; col <= sides; col++)
+                {
+                    float angle = col * Mathf.PI * 2 / sides;
+                    Vector3 point = opposing ? CapPoint(row, angle, true) : NraCapPoint(row / (float)crownSubdivisions, angle);
+                    Vertex(point, new Vector2(col / (float)sides, row / (float)rows), Weight("Head", "Head", 0));
+                    if (row > 0 && col < sides)
+                    {
+                        int p = first + (row - 1) * (sides + 1) + col;
+                        Quad(p + 1, p, p + sides + 2, p + sides + 1);
+                    }
+                }
+            int top = vertices.Count;
+            Vertex(new Vector3(0, opposing ? CapY[7] + 0.007f : 1.820f, opposing ? 0.004f : -0.012f),
+                new Vector2(0.5f, 1), Weight("Head", "Head", 0));
+            int rim = first + (rows - 1) * (sides + 1);
+            for (int col = 0; col < sides; col++)
+            {
+                triangles.Add(top);
+                triangles.Add(rim + col);
+                triangles.Add(rim + col + 1);
+            }
+        }
+
+        internal void OfficerVisor(bool opposing)
+        {
+            if (!opposing)
+            {
+                NraOfficerVisor();
+                return;
+            }
+            const int segments = 32;
+            int first = vertices.Count;
+            for (int row = 0; row <= 4; row++)
+                for (int col = 0; col <= segments; col++)
+                {
+                    float angle = Mathf.Lerp(-1.50f, 1.50f, col / (float)segments);
+                    float outer = row == 1 || row == 2 ? 1 : 0;
+                    float center = Mathf.Max(0, Mathf.Cos(angle));
+                    float dip = outer * Mathf.Sqrt(center);
+                    Vertex(new Vector3(Mathf.Sin(angle) * (0.096f + dip * 0.019f),
+                        1.709f - dip * 0.014f - (row == 2 || row == 3 ? 0.004f : 0),
+                        0.004f + center * (0.111f + center * 0.023f) + dip * 0.048f),
+                        new Vector2(col / (float)segments, outer), Weight("Head", "Head", 0));
+                    if (row > 0 && col < segments)
+                    {
+                        int p = first + (row - 1) * (segments + 1) + col;
+                        Quad(p, p + 1, p + segments + 1, p + segments + 2);
+                    }
+                }
+        }
+
+        internal void OfficerCapBand(bool opposing)
+        {
+            int first = vertices.Count;
+            var welt = new List<Vector3>();
+            for (int row = 0; row <= 1; row++)
+                for (int col = 0; col <= Sides; col++)
+                {
+                    float a = opposing ? col * Mathf.PI * 2 / Sides :
+                        Mathf.Lerp(-1.46f, 1.46f, col / (float)Sides);
+                    Vector3 outward = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a));
+                    float taper = opposing ? 1 : 1 - Ease(1.20f, 1.46f, Mathf.Abs(a)) * 0.55f;
+                    Vector3 band = Vector3.Lerp(CapPoint(1, a, opposing), CapPoint(2, a, opposing),
+                        opposing ? (row == 0 ? 0.05f : 0.53f) : (row == 0 ? 0.43f : 0.43f + 0.28f * taper))
+                        + outward * (opposing ? 0.002f : 0.0038f * taper);
+                    Vertex(band, new Vector2(col / (float)Sides, row), Weight("Head", "Head", 0));
+                    if (row > 0) welt.Add(band);
+                    if (row > 0 && col < Sides)
+                    {
+                        int p = first + col;
+                        Quad(p + 1, p, p + Sides + 2, p + Sides + 1);
+                    }
+                }
+            Cord(welt, opposing ? 0.0018f : 0.0012f, p => Weight("Head", "Head", 0));
+        }
+
+        private static float NraCapBandTopRow(float angle) => 2 + 1.03f * Ease(0.21f, 0.90f, Mathf.Cos(angle));
+
+        internal void OfficerCapClothBand()
+        {
+            const int rows = 8;
+            int first = vertices.Count;
+            for (int row = 0; row <= rows; row++)
+                for (int col = 0; col <= Sides; col++)
+                {
+                    float u = col / (float)Sides, a = u * Mathf.PI * 2;
+                    float profileRow = Mathf.Lerp(1, NraCapBandTopRow(a), row / (float)rows);
+                    Vector3 radial = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a));
+                    Vector3 band = NraCapPoint(profileRow, a) + radial * 0.0012f;
+                    Vertex(band, new Vector2(u, profileRow / NraCapProfile.Length), Weight("Head", "Head", 0));
+                    if (row > 0 && col < Sides)
+                    {
+                        int p = first + (row - 1) * (Sides + 1) + col;
+                        Quad(p + 1, p, p + Sides + 2, p + Sides + 1);
+                    }
+                }
+        }
+
+        internal void OfficerCapWelts()
+        {
+            foreach (int row in new[] { 2, 5 })
+            {
+                var edge = new List<Vector3>();
                 for (int col = 0; col <= Sides; col++)
                 {
                     float a = col * Mathf.PI * 2 / Sides;
-                    Vertex(HelmetSurface(row, a, type90),
-                        new Vector2(col / (float)Sides, row / (float)(HelmetY.Length - 1)), Weight("Head", "Head", 0));
+                    Vector3 radial = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a));
+                    float profileRow = row == 2 ? NraCapBandTopRow(a) : row;
+                    edge.Add(NraCapPoint(profileRow, a) + radial * 0.0007f);
+                }
+                Cord(edge, 0.0012f, _ => Weight("Head", "Head", 0));
+            }
+        }
+
+        internal void OfficerCapBadge(bool opposing)
+        {
+            if (!opposing)
+            {
+                const int steps = 16;
+                const float yCenter = 1.768f;
+                const float radius = 0.027f;
+                int start = vertices.Count;
+                for (int row = 0; row <= steps; row++)
+                    for (int col = 0; col <= steps; col++)
+                    {
+                        float u = col / (float)steps, v = row / (float)steps;
+                        float x = (u - 0.5f) * radius * 2;
+                        float yPoint = yCenter + (v - 0.5f) * radius * 2;
+                        Vertex(new Vector3(x, yPoint, CapBadgeDepth(x, yPoint, false) + 0.003f),
+                            new Vector2(u, v), Weight("Head", "Head", 0));
+                        if (row > 0 && col < steps)
+                        {
+                            int p = start + (row - 1) * (steps + 1) + col;
+                            Quad(p + 1, p, p + steps + 2, p + steps + 1);
+                        }
+                    }
+                return;
+            }
+            int first = vertices.Count;
+            float y = 1.765f;
+            Vector3 center = new Vector3(0, y, CapBadgeDepth(0, y, opposing) + 0.0035f);
+            BoneWeight binding = Weight("Head", "Head", 0);
+            Vertex(center, new Vector2(0.5f, 0.5f), binding);
+            const int points = 10;
+            for (int i = 0; i <= points; i++)
+            {
+                float a = i * 2 * Mathf.PI / points;
+                float r = i % 2 == 0 ? 0.014f : 0.006f;
+                Vector2 edge = new Vector2(Mathf.Sin(a), Mathf.Cos(a)) * r;
+                Vertex(new Vector3(edge.x, y + edge.y, CapBadgeDepth(edge.x, y + edge.y, opposing) + 0.002f),
+                    edge / (r * 2) + Vector2.one * 0.5f, binding);
+                if (i > 0)
+                {
+                    triangles.Add(first);
+                    triangles.Add(first + i + 1);
+                    triangles.Add(first + i);
+                }
+            }
+        }
+
+        private static float CapBadgeDepth(float x, float y, bool opposing)
+        {
+            if (!opposing)
+            {
+                Vector3 At(float row) => NraCapPoint(row, Mathf.Asin(x / NraCapRing(row).x));
+                Vector3 lower = At(0);
+                for (float row = 0.125f; row <= NraCapProfile.Length - 1; row += 0.125f)
+                {
+                    Vector3 upper = At(row);
+                    if (upper.y >= y) return Mathf.Lerp(lower.z, upper.z, Mathf.InverseLerp(lower.y, upper.y, y));
+                    lower = upper;
+                }
+                throw new InvalidOperationException("Officer cap badge lies above the cap face.");
+            }
+            const int rows = 6;
+            for (int row = 1; row < rows; row++)
+            {
+                float a = Mathf.Asin(x / CapHalfWidth(row, opposing));
+                Vector3 high = CapPoint(row, a, opposing);
+                if (high.y < y) continue;
+                Vector3 low = CapPoint(row - 1, a, opposing);
+                return Mathf.Lerp(low.z, high.z, Mathf.InverseLerp(low.y, high.y, y));
+            }
+            throw new InvalidOperationException("Officer cap badge lies above the cap face.");
+        }
+
+        internal void Helmet(bool type90 = false)
+        {
+            bool m35Study = infantryStudy && !type90;
+            int subdivisions = m35Study ? 3 : 1;
+            int lastRow = (HelmetY.Length - 1) * subdivisions;
+            Vector3 Surface(int row, float a) => m35Study ? M35StudySurface(row / (float)subdivisions, a) :
+                HelmetSurface(row, a, type90);
+            int first = vertices.Count;
+            for (int row = 0; row <= lastRow; row++)
+                for (int col = 0; col <= Sides; col++)
+                {
+                    float a = col * Mathf.PI * 2 / Sides;
+                    Vertex(Surface(row, a),
+                        new Vector2(col / (float)Sides, row / (float)lastRow), Weight("Head", "Head", 0));
                     if (row > 0 && col < Sides)
                     {
                         int p = first + (row - 1) * (Sides + 1) + col;
@@ -250,7 +691,8 @@ namespace Shanhe.Editor
                     }
                 }
             int crown = vertices.Count;
-            Vertex(new Vector3(0, HelmetY[0], 0.004f), new Vector2(0.5f, 0), Weight("Head", "Head", 0));
+            Vertex(new Vector3(0, HelmetY[0] + (m35Study ? 0.003f : 0), 0.004f),
+                new Vector2(0.5f, 0), Weight("Head", "Head", 0));
             for (int col = 0; col < Sides; col++)
             {
                 triangles.Add(crown); triangles.Add(first + col); triangles.Add(first + col + 1);
@@ -267,12 +709,12 @@ namespace Shanhe.Editor
             }
             for (int col = 0; col < Sides; col++)
             {
-                int p = first + (HelmetY.Length - 1) * (Sides + 1) + col;
+                int p = first + lastRow * (Sides + 1) + col;
                 Quad(p, p + outerCount, p + 1, p + outerCount + 1);
             }
             var rim = new List<Vector3>();
             for (int col = 0; col <= Sides; col++)
-                rim.Add(HelmetSurface(HelmetY.Length - 1, col * Mathf.PI * 2 / Sides, type90));
+                rim.Add(Surface(lastRow, col * Mathf.PI * 2 / Sides));
             Cord(rim, 0.0016f, p => Weight("Head", "Head", 0));
         }
 
@@ -439,14 +881,19 @@ namespace Shanhe.Editor
 
         internal void Belt()
         {
+            if (IsStudy)
+            {
+                StudyBelt();
+                return;
+            }
             int first = vertices.Count;
             for (int row = 0; row < 2; row++)
                 for (int col = 0; col <= Sides; col++)
                 {
                     float a = col * Mathf.PI * 2 / Sides;
-                    Vertex(new Vector3(Mathf.Sin(a) * 0.184f, 1.047f + row * 0.047f,
-                        Mathf.Cos(a) * 0.127f - 0.012f), new Vector2(col / (float)Sides * 3, row),
-                        TorsoWeight(1.07f));
+                    float y = 1.047f + row * 0.047f;
+                    Vertex(new Vector3(Mathf.Sin(a) * 0.184f, y, Mathf.Cos(a) * 0.127f - 0.012f),
+                        new Vector2(col / (float)Sides * 3, row), TorsoWeight(1.07f));
                     if (row > 0 && col < Sides)
                     {
                         int p = first + col;
@@ -456,25 +903,32 @@ namespace Shanhe.Editor
 
         }
 
-        private static Vector3 ShoulderStrapFront(float t, float u)
+        private Vector2 ShoulderStrapAcrossCoat(float t, float u, bool mirrored)
         {
             float across = (u - 0.5f) * 0.038f;
-            float x = Mathf.Lerp(0.13f, -0.15f, t) + across * 0.75f;
-            float y = Mathf.Lerp(1.115f, 1.43f, t) + across * 0.66f;
+            float direction = mirrored ? -1 : 1;
+            return new Vector2(direction * Mathf.Lerp(0.13f, -0.15f, t) + across * 0.75f,
+                Mathf.Lerp(IsStudy ? 1.072f : 1.115f, 1.43f, t) + direction * across * 0.66f);
+        }
+
+        private Vector3 ShoulderStrapFront(float t, float u, bool mirrored = false)
+        {
+            Vector2 point = ShoulderStrapAcrossCoat(t, u, mirrored);
+            float x = point.x, y = point.y;
+            if (IsStudy) return new Vector3(x, y, Front(x, y) + 0.0045f + PocketClearance(x, y));
             float pocketX = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.073f, 0.05f, Mathf.Abs(x + 0.113f)));
             float pocketY = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(1.22f, 1.24f, y)) *
                 Mathf.SmoothStep(0, 1, Mathf.InverseLerp(1.38f, 1.35f, y));
             return new Vector3(x, y, Front(x, y) + 0.005f + pocketX * pocketY * 0.008f);
         }
 
-        private static Vector3 ShoulderStrapPoint(float distance, float u)
+        private Vector3 ShoulderStrapPoint(float distance, float u, bool mirrored = false)
         {
-            if (distance <= 1) return ShoulderStrapFront(distance, u);
-            float across = (u - 0.5f) * 0.038f;
+            if (distance <= 1) return ShoulderStrapFront(distance, u, mirrored);
             if (distance <= 2)
             {
                 float t = distance - 1;
-                Vector3 front = ShoulderStrapFront(1, u);
+                Vector3 front = ShoulderStrapFront(1, u, mirrored);
                 float back = Back(front.x, front.y) - 0.005f;
                 float z = Mathf.Lerp(front.z, back, t);
                 float lower = front.y, upper = Heights[Heights.Length - 1];
@@ -489,13 +943,11 @@ namespace Shanhe.Editor
                 float lift = 0.003f * Mathf.Sin(t * Mathf.PI);
                 return new Vector3(front.x, lower + lift, z);
             }
-            float along = 3 - distance;
-            float x = Mathf.Lerp(0.13f, -0.15f, along) + across * 0.75f;
-            float y = Mathf.Lerp(1.115f, 1.43f, along) + across * 0.66f;
-            return new Vector3(x, y, Back(x, y) - 0.005f);
+            Vector2 point = ShoulderStrapAcrossCoat(3 - distance, u, mirrored);
+            return new Vector3(point.x, point.y, Back(point.x, point.y) - 0.005f);
         }
 
-        internal void ShoulderStrap()
+        internal void ShoulderStrap(bool mirrored = false)
         {
             const int rowsPerSide = 32, columns = 8;
             int first = vertices.Count;
@@ -504,7 +956,7 @@ namespace Shanhe.Editor
                 {
                     float distance = row / (float)rowsPerSide;
                     float u = col / (float)columns;
-                    Vector3 point = ShoulderStrapPoint(distance, u);
+                    Vector3 point = ShoulderStrapPoint(distance, u, mirrored);
                     Vertex(point, new Vector2(u, distance), TorsoWeight(point.y));
                     if (row > 0 && col < columns)
                     {
@@ -514,7 +966,7 @@ namespace Shanhe.Editor
                 }
         }
 
-        internal void ShoulderStrapBuckle()
+        internal void ShoulderStrapBuckle(bool mirrored = false)
         {
             void Bar(float from, float to, float left, float right)
             {
@@ -522,7 +974,7 @@ namespace Shanhe.Editor
                 foreach (float t in new[] { from, to })
                     foreach (float u in new[] { left, right })
                     {
-                        Vector3 point = ShoulderStrapFront(t, u) + Vector3.forward * 0.0015f;
+                        Vector3 point = ShoulderStrapFront(t, u, mirrored) + Vector3.forward * 0.0015f;
                         Vertex(point, new Vector2(u, t), TorsoWeight(point.y));
                     }
                 Quad(first + 1, first, first + 3, first + 2);
@@ -549,15 +1001,142 @@ namespace Shanhe.Editor
             }
         }
 
+        internal void InfantryCrossHarness()
+        {
+            const int rowsPerSide = 32, columns = 8;
+            foreach (int side in new[] { -1, 1 })
+            {
+                int first = vertices.Count;
+                for (int row = 0; row <= rowsPerSide * 3; row++)
+                    for (int col = 0; col <= columns; col++)
+                    {
+                        float distance = row / (float)rowsPerSide;
+                        Vector3 point = ShoulderStrapPoint(distance, col / (float)columns);
+                        float originalX = point.x;
+                        point.x *= side;
+                        if (side < 0 && distance < 1)
+                            point.z += Front(point.x, point.y) - Front(originalX, point.y);
+                        if (side > 0 && distance < 1)
+                        {
+                            float cross = Mathf.Exp(-Mathf.Pow((distance - 0.5f) / 0.11f, 2));
+                            point.z += 0.004f * cross;
+                        }
+                        Vertex(point, new Vector2(col / (float)columns, distance), TorsoWeight(point.y));
+                        if (row > 0 && col < columns)
+                        {
+                            int p = first + (row - 1) * (columns + 1) + col;
+                            if (side > 0) Quad(p + 1, p, p + columns + 2, p + columns + 1);
+                            else Quad(p, p + 1, p + columns + 1, p + columns + 2);
+                        }
+                    }
+            }
+        }
+
+        internal void InfantryHarnessHardware()
+        {
+            foreach (int side in new[] { -1, 1 })
+            {
+                void Bar(float from, float to, float left, float right)
+                {
+                    int first = vertices.Count;
+                    foreach (float t in new[] { from, to })
+                        foreach (float u in new[] { left, right })
+                        {
+                            Vector3 point = ShoulderStrapFront(t, u);
+                            float originalX = point.x;
+                            point.x *= side;
+                            if (side < 0) point.z += Front(point.x, point.y) - Front(originalX, point.y);
+                            point.z += 0.003f;
+                            Vertex(point, new Vector2(u, t), TorsoWeight(point.y));
+                        }
+                    if (side > 0) Quad(first + 1, first, first + 3, first + 2);
+                    else Quad(first, first + 1, first + 2, first + 3);
+                }
+                Bar(0.72f, 0.78f, 0.02f, 0.12f);
+                Bar(0.72f, 0.78f, 0.88f, 0.98f);
+                Bar(0.72f, 0.73f, 0.02f, 0.98f);
+                Bar(0.77f, 0.78f, 0.02f, 0.98f);
+            }
+        }
+
+        internal void InfantryFieldEquipment(bool nraSatchelOnly = false)
+        {
+            foreach (int side in new[] { -1, 1 })
+            {
+                if (nraSatchelOnly && side > 0) continue;
+                bool satchel = nraSatchelOnly || side > 0;
+                float[] heights = satchel
+                    ? new[] { 0.878f, 0.885f, 0.895f, 1.035f, 1.046f, 1.050f }
+                    : new[] { 0.905f, 0.912f, 0.935f, 1.025f, 1.047f, 1.054f };
+                float[] scale = { 0.72f, 0.92f, 1f, 1f, 0.92f, 0.72f };
+                int first = vertices.Count;
+                for (int row = 0; row < heights.Length; row++)
+                    for (int col = 0; col <= Sides; col++)
+                    {
+                        float a = col / (float)Sides * Mathf.PI * 2;
+                        float sx = Mathf.Sin(a), sz = Mathf.Cos(a);
+                        if (satchel)
+                        {
+                            sx = Mathf.Sign(sx) * Mathf.Pow(Mathf.Abs(sx), 0.42f);
+                            sz = Mathf.Sign(sz) * Mathf.Pow(Mathf.Abs(sz), 0.42f);
+                        }
+                        Vector3 p = new Vector3(side * 0.210f + sx * (satchel ? 0.065f : 0.050f) * scale[row],
+                            heights[row], 0.040f + sz * (satchel ? 0.042f : 0.033f) * scale[row]);
+                        Vertex(p, new Vector2(col / (float)Sides, row / (float)(heights.Length - 1)),
+                            TorsoWeight(p.y));
+                        if (row > 0 && col < Sides)
+                        {
+                            int previous = first + (row - 1) * (Sides + 1) + col;
+                            Quad(previous + 1, previous, previous + Sides + 2, previous + Sides + 1);
+                        }
+                    }
+                foreach (int row in new[] { 0, heights.Length - 1 })
+                {
+                    int center = vertices.Count;
+                    Vertex(new Vector3(side * 0.210f, heights[row], 0.040f),
+                        new Vector2(0.5f, row), TorsoWeight(heights[row]));
+                    for (int col = 0; col < Sides; col++)
+                    {
+                        int p = first + row * (Sides + 1) + col;
+                        triangles.Add(center);
+                        triangles.Add(row == 0 ? p + 1 : p);
+                        triangles.Add(row == 0 ? p : p + 1);
+                    }
+                }
+            }
+        }
+
+        internal void InfantryEquipmentFlaps(bool mirrored = false)
+        {
+            int first = vertices.Count;
+            for (int row = 0; row <= 8; row++)
+                for (int col = 0; col <= 8; col++)
+                {
+                    float u = col / 8f, v = row / 8f;
+                    float x = Mathf.Lerp(0.151f, 0.269f, u) * (mirrored ? -1 : 1);
+                    float y = Mathf.Lerp(0.990f + Mathf.Abs(u - 0.5f) * 0.012f, 1.042f, v);
+                    float z = 0.080f + Mathf.Sin(u * Mathf.PI) * 0.006f;
+                    Vertex(new Vector3(x, y, z), new Vector2(u, v), TorsoWeight(y));
+                    if (row > 0 && col < 8)
+                    {
+                        int p = first + (row - 1) * 9 + col;
+                        if (mirrored) Quad(p, p + 1, p + 9, p + 10);
+                        else Quad(p + 1, p, p + 10, p + 9);
+                    }
+                }
+        }
+
         internal void Chinstrap()
         {
             for (int row = 0; row <= 32; row++)
             {
                 float t = row / 32f * 2 - 1;
                 float y = 1.563f + t * t * 0.125f;
-                float z = 0.118f - Mathf.Abs(t) * 0.071f;
+                float outer = Mathf.Abs(t);
+                float z = (infantryStudy ? 0.110f : 0.118f) - outer * 0.071f;
+                float x = t * (infantryStudy ? Mathf.Lerp(0.109f, 0.096f, Ease(0.83f, 1, outer)) : 0.116f);
                 for (int edge = 0; edge < 2; edge++)
-                    Vertex(new Vector3(t * 0.116f, y + (edge - 0.5f) * 0.012f, z),
+                    Vertex(new Vector3(x, y + (edge - 0.5f) * 0.012f, z),
                         new Vector2(row / 8f, edge), Weight("Head", "Head", 0));
                 if (row > 0) Quad(row * 2 - 2, row * 2 - 1, row * 2, row * 2 + 1);
             }
@@ -722,17 +1301,26 @@ namespace Shanhe.Editor
                 }
         }
 
-        private static void Profile(float y, out float width, out float depth)
+        private void Profile(float y, out float width, out float depth)
         {
             int row = 1;
             while (row < Heights.Length - 1 && Heights[row] < y) row++;
             float t = Mathf.InverseLerp(Heights[row - 1], Heights[row], y);
             width = Mathf.Lerp(Widths[row - 1], Widths[row], t);
             depth = Mathf.Lerp(Depths[row - 1], Depths[row], t);
+            if (IsStudy)
+            {
+                float waist = Bell(y - 1.073f, 0.098f);
+                float chest = Bell(y - 1.36f, 0.085f);
+                float skirt = 1 - Ease(0.82f, 1.015f, y);
+                width += (officer ? 0.013f : 0.007f) * chest + 0.019f * skirt - (officer ? 0.020f : 0) * waist;
+                depth += 0.005f * chest + 0.012f * skirt - (officer ? 0.013f : 0) * waist;
+            }
         }
 
-        private static float Fold(float angle, float y)
+        private float Fold(float angle, float y)
         {
+            if (IsStudy) return StudyCoatDrape(angle, y);
             float beltGather = Mathf.Exp(-Mathf.Pow((y - 1.115f) / 0.035f, 2));
             float x = Mathf.Sin(angle) * 0.23f;
             float diagonal = y - (x < 0 ? 1.155f + Mathf.Abs(x) * 0.85f : 1.135f + x * 1.03f);
@@ -746,30 +1334,32 @@ namespace Shanhe.Editor
                 tension * Mathf.Pow(Mathf.Max(0, Mathf.Cos(angle)), 4) + drape;
         }
 
-        internal static float Front(float x, float y)
+        private float Front(float x, float y)
         {
             Profile(y, out float width, out float depth);
             float angle = Mathf.Asin(Mathf.Clamp(x / width, -1, 1));
             for (int i = 0; i < 3; i++)
                 angle = Mathf.Asin(Mathf.Clamp(x / (width + Fold(angle, y)), -1, 1));
             float fold = Fold(angle, y);
-            return Mathf.Sqrt(Mathf.Max(0, 1 - x * x / ((width + fold) * (width + fold)))) * (depth + fold) - 0.012f;
+            return CoatDepth(Mathf.Sqrt(Mathf.Max(0, 1 - x * x / ((width + fold) * (width + fold)))), y) *
+                (depth + fold) - 0.012f;
         }
 
-        private static float Back(float x, float y)
+        private float Back(float x, float y)
         {
             Profile(y, out float width, out float depth);
             float angle = Mathf.PI - Mathf.Asin(Mathf.Clamp(x / width, -1, 1));
             for (int i = 0; i < 3; i++)
                 angle = Mathf.PI - Mathf.Asin(Mathf.Clamp(x / (width + Fold(angle, y)), -1, 1));
             float fold = Fold(angle, y);
-            return -Mathf.Sqrt(Mathf.Max(0, 1 - x * x / ((width + fold) * (width + fold)))) * (depth + fold) - 0.012f;
+            return CoatDepth(-Mathf.Sqrt(Mathf.Max(0, 1 - x * x / ((width + fold) * (width + fold)))), y) *
+                (depth + fold) - 0.012f;
         }
 
         internal void Pockets()
         {
             foreach (int side in new[] { -1, 1 })
-                foreach (float center in new[] { 1.283f, 0.92f })
+                foreach (float center in new[] { ChestPocketCenterY, 0.92f })
                     for (int flap = 0; flap < 2; flap++)
                     {
                         int first = vertices.Count;
@@ -801,7 +1391,7 @@ namespace Shanhe.Editor
                     }
         }
 
-        private static Vector3 PocketPoint(int side, float center, bool flap, float u, float v)
+        private Vector3 PocketPoint(int side, float center, bool flap, float u, float v)
         {
             float corner = flap ? 0 : Mathf.Max(0, 0.08f - v) * 0.35f;
             float x = side * 0.113f + (Mathf.Lerp(corner, 1 - corner, u) - 0.5f) * (flap ? 0.112f : 0.106f);
@@ -809,10 +1399,19 @@ namespace Shanhe.Editor
                 (flap ? 0.052f + (1 - v) * Mathf.Abs(u - 0.5f) * 0.022f : 0);
             float lift = flap ? Mathf.Lerp(0.009f, 0.0045f, v) : 0.002f;
             float bulge = Mathf.Sin(u * Mathf.PI) * Mathf.Sin(v * Mathf.PI) * (flap ? 0.002f : 0.005f);
+            if (IsStudy)
+            {
+                bool skirt = center < 1;
+                x += side * (skirt ? 0.011f : 0.004f) + (u - 0.5f) * (skirt ? 0.022f : 0.008f);
+                y += flap ? 0.005f - (1 - v) * (1 - 2 * Mathf.Abs(u - 0.5f)) * 0.007f
+                    : (v - 0.5f) * (skirt ? 0.036f : 0.012f);
+                lift += flap ? 0.008f : 0.003f;
+                bulge *= infantryStudy ? 2f : 1.5f;
+            }
             return new Vector3(x, y, Front(x, y) + lift + bulge);
         }
 
-        private static Vector2 ClothUv(float x, float y)
+        private Vector2 ClothUv(float x, float y)
         {
             Profile(y, out float width, out _);
             return new Vector2(Mathf.Asin(Mathf.Clamp(x / width, -1, 1)) / (Mathf.PI * 2), y * 1.2f);
@@ -827,19 +1426,62 @@ namespace Shanhe.Editor
         internal void Fasteners()
         {
             foreach (int side in new[] { -1, 1 })
-                foreach (float center in new[] { 1.283f, 0.92f })
+                foreach (float center in new[] { ChestPocketCenterY, 0.92f })
                     Button(PocketPoint(side, center, true, 0.5f, 0.45f));
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < (officer ? 6 : 5); i++)
             {
-                float y = 1.43f - i * 0.123f;
+                float y = officer ? 1.446f - i * 0.102f : 1.43f - i * 0.123f;
+                if (IsStudy && i == 0) y = 1.474f;
+                if (officer && y >= 1.047f && y <= 1.097f) continue;
                 Button(new Vector3(0, y, Front(0, y) + 0.0045f));
             }
+        }
+
+        internal void OfficerWaistBuckle()
+        {
+            const float top = 1.094f, bottom = 1.048f;
+            void Bar(float x0, float x1, float y0, float y1)
+            {
+                int first = vertices.Count;
+                foreach (float y in new[] { y0, y1 })
+                    foreach (float x in new[] { x0, x1 })
+                        Vertex(new Vector3(x, y, Front(x, y) + 0.014f), new Vector2(x, y), TorsoWeight(1.07f));
+                Quad(first + 1, first, first + 3, first + 2);
+            }
+            Bar(-0.027f, -0.022f, bottom, top);
+            Bar(0.022f, 0.027f, bottom, top);
+            Bar(-0.022f, 0.022f, bottom, bottom + 0.005f);
+            Bar(-0.022f, 0.022f, top - 0.005f, top);
+            Bar(-0.021f, 0.005f, 1.069f, 1.073f);
+        }
+
+        internal void OfficerChestPatch()
+        {
+            int left = Bone("L UpperArm").x < 0 ? -1 : 1;
+            Vector3 pocketTop = PocketPoint(left, ChestPocketCenterY, true, 0.5f, 1);
+            const float size = 0.027f;
+            const int steps = 4;
+            int first = vertices.Count;
+            for (int row = 0; row <= steps; row++)
+                for (int col = 0; col <= steps; col++)
+                {
+                    float u = col / (float)steps, v = row / (float)steps;
+                    float x = pocketTop.x + (u - 0.5f) * size;
+                    float y = pocketTop.y + 0.010f + v * size;
+                    Vertex(new Vector3(x, y, Front(x, y) + 0.0018f), new Vector2(u, v), TorsoWeight(y));
+                    if (row > 0 && col < steps)
+                    {
+                        int p = first + (row - 1) * (steps + 1) + col;
+                        Quad(p + 1, p, p + steps + 2, p + steps + 1);
+                    }
+                }
         }
 
         private void Button(Vector3 center)
         {
             int first = vertices.Count;
-            float[] radius = { 0.0051f, 0.0057f, 0.0045f, 0 };
+            float scale = officer ? 1.42f : 1;
+            float[] radius = { 0.0051f * scale, 0.0057f * scale, 0.0045f * scale, 0 };
             float[] height = { 0, 0.001f, 0.002f, 0.0027f };
             const int sides = 20;
             for (int row = 0; row < radius.Length; row++)
@@ -915,7 +1557,7 @@ namespace Shanhe.Editor
                 Stitches(line, p => TorsoWeight(p.y));
             }
             foreach (int side in new[] { -1, 1 })
-                foreach (float center in new[] { 1.283f, 0.92f })
+                foreach (float center in new[] { ChestPocketCenterY, 0.92f })
                     for (int flap = 0; flap < 2; flap++)
                         foreach (float inset in new[] { 0.03f, 0.055f })
                             for (int edge = 0; edge < 4; edge++)
@@ -935,10 +1577,7 @@ namespace Shanhe.Editor
             for (int i = 0; i <= Sides; i++)
             {
                 float a = i * Mathf.PI * 2 / Sides;
-                float fold = Fold(a, 0.806f);
-                Profile(0.806f, out float width, out float depth);
-                hem.Add(new Vector3(Mathf.Sin(a) * (width + fold + 0.001f), 0.806f,
-                    Mathf.Cos(a) * (depth + fold + 0.001f) - 0.012f));
+                hem.Add(CoatSurface(a, 0.806f) + new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a)) * 0.001f);
             }
             Stitches(hem, p => TorsoWeight(p.y));
             var collar = new List<Vector3>();

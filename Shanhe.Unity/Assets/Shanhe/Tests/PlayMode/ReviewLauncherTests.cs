@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
 using Shanhe.Core;
@@ -3854,6 +3855,374 @@ public sealed class ReviewLauncherTests
             if (previous != null && previous.added) previous.MakeCurrent();
             InputSystem.settings.backgroundBehavior = background;
             InputSystem.settings.editorInputBehaviorInPlayMode = routing;
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator UniformStudiesUseHumanoidHeadAndKeepInfantryHelmets()
+    {
+        Assert.That(launcher.Open(ReviewMode.Skirmish), Is.True);
+        yield return WaitForLoad();
+        PrototypeBootstrap world = UnityEngine.Object.FindFirstObjectByType<PrototypeBootstrap>();
+        Assert.That(world.IsReady, Is.True, world.FatalError);
+        world.enabled = false;
+        world.SetPause(true);
+        Vector3 position = world.Actors[1].transform.position;
+        foreach (SoldierActor actor in world.Actors) actor.gameObject.SetActive(false);
+        Camera camera = Camera.main;
+        Transform viewmodel = camera.transform.Find("First person viewmodel camera");
+        if (viewmodel != null) viewmodel.gameObject.SetActive(false);
+        bool capture = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SHANHE_RIFLE_REVIEW_PATH"));
+        const int studioLayer = 8;
+        if (capture)
+        {
+            foreach (Light light in UnityEngine.Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
+                light.enabled = false;
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+            RenderSettings.ambientLight = new Color(0.55f, 0.55f, 0.55f);
+            camera.cullingMask = 1 << studioLayer;
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = new Color(0.63f, 0.63f, 0.63f);
+            camera.orthographic = true;
+            camera.orthographicSize = 1.01f;
+        }
+        string[] names = { "NraInfantryStudy", "NraOfficer", "OpposingInfantryStudy", "OpposingOfficer" };
+        Color? nraInfantryCloth = null;
+        foreach (string name in names)
+        {
+            GameObject prefab = Resources.Load<GameObject>("Characters/" + name);
+            Assert.That(prefab, Is.Not.Null, name);
+            GameObject model = UnityEngine.Object.Instantiate(prefab, position, Quaternion.identity);
+            Animator animator = model.GetComponent<Animator>();
+            Assert.That(animator.isHuman, Is.True, name);
+            Renderer[] renderers = model.GetComponentsInChildren<Renderer>(true);
+            bool officer = name.EndsWith("Officer");
+            var cap = Array.Find(renderers, r => r.name == "Officer cloth cap") as SkinnedMeshRenderer;
+            bool helmet = Array.Exists(renderers, r => r.name == "M1935 helmet shell" ||
+                r.name == "Type 90 inspired helmet");
+            Assert.That(cap != null, Is.EqualTo(officer), name);
+            Assert.That(helmet, Is.Not.EqualTo(officer), name);
+            var tunic = Array.Find(renderers, r => r.name == (officer ? "Officer tailored tunic" : "Infantry tunic and sleeves"));
+            Assert.That(tunic, Is.Not.Null, name);
+            Assert.That(tunic.sharedMaterial.GetTexture("_BaseMap").name, Is.EqualTo("Uniform study twill wear"), name);
+            Color clothColor = tunic.sharedMaterial.GetColor("_BaseColor");
+            if (name == "NraInfantryStudy")
+            {
+                Assert.That(clothColor.b, Is.GreaterThan(clothColor.g));
+                nraInfantryCloth = clothColor;
+                var helmetShell = Array.Find(renderers, r => r.name == "M1935 helmet shell") as SkinnedMeshRenderer;
+                var helmetBadge = Array.Find(renderers, r => r.name == "Infantry helmet badge") as SkinnedMeshRenderer;
+                Assert.That(helmetBadge, Is.Not.Null);
+                AssertM35StudyProfile(helmetShell.sharedMesh, helmetBadge.sharedMesh);
+                float helmetBadgeRatio = helmetBadge.sharedMesh.bounds.size.x * 0.94f / helmetShell.sharedMesh.bounds.size.x;
+                Assert.That(helmetBadgeRatio, Is.InRange(0.17f, 0.20f), "Helmet badge size relative to shell");
+                var insignia = (Texture2D)helmetBadge.sharedMaterial.GetTexture("_BaseMap");
+                Assert.That(insignia.GetPixel(insignia.width / 2, insignia.height / 2).grayscale, Is.GreaterThan(0.9f),
+                    "The white sun should be bright");
+                var bottle = Array.Find(renderers, r => r.name == "Infantry canteen") as SkinnedMeshRenderer;
+                var bottleCap = Array.Find(renderers, r => r.name == "Infantry canteen cap") as SkinnedMeshRenderer;
+                AssertUniformPartFollows(bottle, animator.GetBoneTransform(HumanBodyBones.Spine));
+                Assert.That(bottleCap, Is.Not.Null);
+                Assert.That(bottle.sharedMesh.bounds.center.x, Is.GreaterThan(0.15f));
+                Assert.That(bottle.sharedMesh.bounds.size.y, Is.GreaterThan(0.18f));
+                Assert.That(bottle.sharedMaterial.GetColor("_BaseColor").grayscale,
+                    Is.LessThan(Array.Find(renderers, r => r.name == "Infantry field bags").sharedMaterial.GetColor("_BaseColor").grayscale));
+                var helmetPaint = (Texture2D)helmetShell.sharedMaterial.GetTexture("_BaseMap");
+                Color[] paint = helmetPaint.GetPixels();
+                Assert.That(paint.Max(c => c.grayscale) - paint.Min(c => c.grayscale), Is.GreaterThan(0.20f),
+                    "The helmet paint should have visible light and dark wear");
+            }
+            else if (name == "NraOfficer")
+            {
+                Assert.That(clothColor, Is.EqualTo(nraInfantryCloth), "NRA officers and infantry share the cloth palette");
+                Renderer trousers = Array.Find(renderers, r => r.name == "Officer trousers");
+                Assert.That(cap.sharedMaterial, Is.SameAs(tunic.sharedMaterial));
+                var capBadge = Array.Find(renderers, r => r.name == "Officer cap badge") as SkinnedMeshRenderer;
+                Assert.That(capBadge, Is.Not.Null);
+                float capBadgeRatio = capBadge.sharedMesh.bounds.size.x * 0.94f / cap.sharedMesh.bounds.size.x;
+                Assert.That(capBadgeRatio, Is.InRange(0.18f, 0.21f), "Officer badge size relative to crown");
+                var welts = Array.Find(renderers, r => r.name == "Officer cap welt seams") as SkinnedMeshRenderer;
+                AssertUniformPartFollows(welts, animator.GetBoneTransform(HumanBodyBones.Head));
+                float badgeY = capBadge.sharedMesh.bounds.center.y;
+                Vector3[] seams = welts.sharedMesh.vertices;
+                foreach (float side in new[] { -1f, 1f })
+                    Assert.That(seams.Any(v => side * v.x > 0.028f && side * v.x < 0.055f &&
+                        v.z > 0.10f && Mathf.Abs(v.y - badgeY) < 0.007f), Is.True,
+                        "The cloth seam continues at badge height on both sides");
+                Assert.That(trousers.sharedMaterial, Is.SameAs(tunic.sharedMaterial));
+                Material visor = AssertUniformPolishedLeather(renderers, "Officer cap visor");
+                Material strapLeather = Array.Find(renderers, r => r.name == "Officer cap leather band").sharedMaterial;
+                Assert.That(visor, Is.Not.SameAs(strapLeather));
+                Assert.That(visor.GetFloat("_Smoothness"), Is.GreaterThan(strapLeather.GetFloat("_Smoothness")));
+                Assert.That(visor.GetFloat("_ClearCoatMask"), Is.GreaterThan(0.8f));
+                Assert.That(visor.GetColor("_BaseColor").grayscale, Is.LessThan(0.08f));
+                var visorMesh = (SkinnedMeshRenderer)Array.Find(renderers, r => r.name == "Officer cap visor");
+                Vector3[] brim = visorMesh.sharedMesh.vertices;
+                float centerLip = brim.Where(v => Mathf.Abs(v.x) < 0.008f && v.z > 0.172f).Min(v => v.y);
+                Vector2[] brimUv = visorMesh.sharedMesh.uv;
+                float sideLip = brim.Where((v, i) => Mathf.Abs(v.x) > 0.088f && brimUv[i].y >= 0.93f).Max(v => v.y);
+                Assert.That(centerLip, Is.GreaterThan(1.705f), "The front edge should sit above the eyes");
+                Assert.That(centerLip - sideLip, Is.GreaterThan(0.003f), "The visor arches down at the sides");
+                Vector3[] crown = cap.sharedMesh.vertices;
+                float crownFront = crown.Where(v => Mathf.Abs(v.x) < 0.01f && v.z > 0.08f).Max(v => v.y);
+                float crownSide = crown.Where(v => Mathf.Abs(v.x) > 0.10f && Mathf.Abs(v.z - 0.004f) < 0.01f).Max(v => v.y);
+                Assert.That(crownFront - crownSide, Is.GreaterThan(0.01f), "The crown curves down toward the sides");
+                float rearCrown = crown.Where(v => Mathf.Abs(v.x) < 0.015f && v.z < -0.12f).Max(v => v.y);
+                Assert.That(crownFront - rearCrown, Is.GreaterThan(0.025f), "The crown pitches down toward the back");
+                var chestPatch = Array.Find(renderers, r => r.name == "Officer chest cloth patch") as SkinnedMeshRenderer;
+                var pocketFlaps = Array.Find(renderers, r => r.name == "Officer four pocket flaps") as SkinnedMeshRenderer;
+                var strap = Array.Find(renderers, r => r.name == "Officer shoulder strap") as SkinnedMeshRenderer;
+                Assert.That(chestPatch, Is.Not.Null);
+                float left = Mathf.Sign(model.transform.InverseTransformPoint(
+                    animator.GetBoneTransform(HumanBodyBones.LeftUpperArm).position).x);
+                Bounds patch = chestPatch.sharedMesh.bounds;
+                float pocketTop = pocketFlaps.sharedMesh.vertices.Where(v => v.x * left > 0).Max(v => v.y);
+                Assert.That(patch.center.x * left, Is.GreaterThan(0.08f), "Insignia belongs on the wearer's left chest");
+                Assert.That(patch.min.y - pocketTop, Is.InRange(0.006f, 0.015f), "Just above the left pocket flap");
+                Assert.That(patch.size.x, Is.EqualTo(patch.size.y).Within(0.001f), "Square cloth backing");
+                Assert.That(strap.sharedMesh.vertices.Any(v => v.z > 0 && v.x >= patch.min.x && v.x <= patch.max.x &&
+                    v.y >= patch.min.y && v.y <= patch.max.y), Is.False, "The shoulder strap must not hide the insignia");
+            }
+            string role = officer ? "Officer" : "Infantry";
+            if (name.StartsWith("Nra"))
+            {
+                var trousers = Array.Find(renderers, r => r.name == role + " trousers") as SkinnedMeshRenderer;
+                AssertNraThighProfile(trousers, animator);
+                var sleeve = Array.Find(renderers, r => r.name == role + " sleeve patch") as SkinnedMeshRenderer;
+                AssertUniformPartFollows(sleeve, animator.GetBoneTransform(HumanBodyBones.LeftUpperArm));
+                var thread = sleeve.sharedMaterial.GetTexture("_BaseMap") as Texture2D;
+                Assert.That(thread.width, Is.LessThan(thread.height), "Sleeve insignia is on a portrait cloth patch");
+                Assert.That(thread.GetPixel(thread.width / 2, thread.height / 9).a, Is.EqualTo(1f),
+                    "The cloth must extend below the sun motif");
+                Assert.That(thread.GetPixel(0, 0).a, Is.Zero, "The corners of the patch are rounded");
+            }
+            AssertUniformPartFollows(Array.Find(renderers, r => r.name == role + " folded collar") as SkinnedMeshRenderer,
+                animator.GetBoneTransform(HumanBodyBones.UpperChest));
+            Assert.That(Array.Exists(renderers, r => r.name == role + " collar embroidery"), Is.True, name);
+            string beltName = officer ? "Officer waist belt" : "Infantry waist belt";
+            string bootName = officer ? "Officer tall boot shafts" : "Infantry short boots";
+            Material beltLeather = AssertUniformPolishedLeather(renderers, beltName);
+            Material bootLeather = AssertUniformPolishedLeather(renderers, bootName);
+            Assert.That(bootLeather.GetFloat("_ClearCoatMask"),
+                officer ? Is.GreaterThan(beltLeather.GetFloat("_ClearCoatMask"))
+                    : Is.LessThan(beltLeather.GetFloat("_ClearCoatMask")), name);
+            var pack = Array.Find(renderers, r => r.name == "Infantry field pack") as SkinnedMeshRenderer;
+            Assert.That(pack != null, Is.Not.EqualTo(officer), name);
+            if (officer)
+            {
+                Transform head = animator.GetBoneTransform(HumanBodyBones.Head);
+                Assert.That(Array.Find(renderers, r => r.name == "Articulated hands").sharedMaterial.name,
+                    Does.Contain("white gloves"), name);
+                Assert.That(Array.Exists(renderers, r => r.name == "Leather cartridge pouches" ||
+                    r.name == "Cloth leg wraps"), Is.False, name);
+                AssertUniformPartFollows(cap, head);
+                AssertUniformPartFollows(Array.Find(renderers, r => r.name == "Officer cap visor") as SkinnedMeshRenderer, head);
+                AssertUniformPartFollows(Array.Find(renderers, r => r.name == "Officer tall boot shafts") as SkinnedMeshRenderer,
+                    animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg));
+            }
+            else
+            {
+                Assert.That(AssertUniformPolishedLeather(renderers, "Leather cartridge pouches"), Is.Not.SameAs(beltLeather));
+                var helmetPart = Array.Find(renderers, r => r.name == "M1935 helmet shell" ||
+                    r.name == "Type 90 inspired helmet") as SkinnedMeshRenderer;
+                AssertUniformPartFollows(helmetPart, animator.GetBoneTransform(HumanBodyBones.Head));
+                AssertUniformPartFollows(Array.Find(renderers, r => r.name == "Infantry field bags") as SkinnedMeshRenderer,
+                    animator.GetBoneTransform(HumanBodyBones.Spine));
+                AssertUniformPartFollows(pack, animator.GetBoneTransform(HumanBodyBones.Chest));
+                var puttees = Array.Find(renderers, r => r.name == "Infantry wrapped puttees") as SkinnedMeshRenderer;
+                AssertUniformPartFollows(puttees, animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg));
+                AssertWrappedCalfProfile(puttees, name);
+                AssertUniformPartFollows(Array.Find(renderers, r => r.name == "Infantry short boots") as SkinnedMeshRenderer,
+                    animator.GetBoneTransform(HumanBodyBones.LeftFoot));
+            }
+            yield return null;
+            if (capture)
+            {
+                foreach (Renderer renderer in renderers) renderer.gameObject.layer = studioLayer;
+                var key = new GameObject("Uniform review key").AddComponent<Light>();
+                key.type = LightType.Directional;
+                key.intensity = 1.05f;
+                key.cullingMask = camera.cullingMask;
+                var fill = new GameObject("Uniform review fill").AddComponent<Light>();
+                fill.type = LightType.Directional;
+                fill.intensity = 0.48f;
+                fill.cullingMask = camera.cullingMask;
+                Vector3 focus = position + Vector3.up * 0.94f;
+                foreach (int side in new[] { 0, 1, 2 })
+                {
+                    Quaternion heading = Quaternion.Euler(0, side * 90, 0);
+                    Vector3 offset = heading * Vector3.forward * 3.2f;
+                    camera.transform.SetPositionAndRotation(focus + offset, Quaternion.LookRotation(-offset));
+                    key.transform.rotation = heading * Quaternion.Euler(33, 155, 0);
+                    fill.transform.rotation = heading * Quaternion.Euler(10, -137, 0);
+                    PrototypeSmokeTests.SaveRifleView("uniform-" + name +
+                        (side == 0 ? "-front" : side == 1 ? "-side" : "-back"));
+                }
+                camera.orthographicSize = 0.48f;
+                Vector3 detailFocus = position + Vector3.up * 1.17f;
+                camera.transform.SetPositionAndRotation(detailFocus + Vector3.forward * 3.2f,
+                    Quaternion.LookRotation(Vector3.back));
+                key.transform.rotation = Quaternion.Euler(33, 155, 0);
+                fill.transform.rotation = Quaternion.Euler(10, -137, 0);
+                PrototypeSmokeTests.SaveRifleView("uniform-" + name + "-detail");
+                camera.orthographicSize = 0.18f;
+                Vector3 collarFocus = position + Vector3.up * 1.50f;
+                foreach (int angle in new[] { 0, 30 })
+                {
+                    Vector3 offset = Quaternion.Euler(0, angle, 0) * Vector3.forward * 3.2f;
+                    camera.transform.SetPositionAndRotation(collarFocus + offset, Quaternion.LookRotation(-offset));
+                    PrototypeSmokeTests.SaveRifleView("uniform-" + name + (angle == 0 ? "-collar" : "-collar-angle"));
+                }
+                if (name == "NraInfantryStudy" || name == "NraOfficer")
+                {
+                    void Detail(string view, int angle, Vector3 target, float size)
+                    {
+                        Quaternion heading = Quaternion.Euler(0, angle, 0);
+                        Vector3 offset = heading * Vector3.forward * 3.2f;
+                        camera.orthographicSize = size;
+                        camera.transform.SetPositionAndRotation(target + offset, Quaternion.LookRotation(-offset));
+                        key.transform.rotation = heading * Quaternion.Euler(33, 155, 0);
+                        fill.transform.rotation = heading * Quaternion.Euler(10, -137, 0);
+                        PrototypeSmokeTests.SaveRifleView("uniform-" + name + "-" + view);
+                    }
+                    Vector3 headFocus = position + Vector3.up * 1.71f;
+                    Detail("upper-front", 0, position + Vector3.up * 1.48f, 0.39f);
+                    Detail("head-front", 0, headFocus, 0.195f);
+                    Detail("head-quarter", 35, headFocus, 0.195f);
+                    Detail("head-side", 90, headFocus, 0.195f);
+                    Detail("head-rear", 145, headFocus, 0.195f);
+                    Detail("head-back", 180, headFocus, 0.195f);
+                    Transform upperArm = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+                    Transform lowerArm = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+                    Vector3 armFocus = Vector3.Lerp(upperArm.position, lowerArm.position, 0.33f);
+                    Detail("sleeve", -65, armFocus, 0.18f);
+                }
+                camera.orthographicSize = 1.01f;
+                UnityEngine.Object.Destroy(key.gameObject);
+                UnityEngine.Object.Destroy(fill.gameObject);
+            }
+            UnityEngine.Object.Destroy(model);
+            yield return null;
+        }
+    }
+
+    private static void AssertNraThighProfile(SkinnedMeshRenderer trousers, Animator animator)
+    {
+        Assert.That(trousers, Is.Not.Null);
+        Vector3[] vertices = trousers.sharedMesh.vertices;
+        foreach (HumanBodyBones joint in new[] { HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg })
+        {
+            Transform thigh = animator.GetBoneTransform(joint);
+            Transform knee = animator.GetBoneTransform(joint == HumanBodyBones.LeftUpperLeg ?
+                HumanBodyBones.LeftLowerLeg : HumanBodyBones.RightLowerLeg);
+            Vector3 hipPoint = trousers.transform.InverseTransformPoint(thigh.position);
+            float kneeY = trousers.transform.InverseTransformPoint(knee.position).y;
+            float side = Mathf.Sign(hipPoint.x);
+            Vector3[] Section(float along)
+            {
+                float y = Mathf.Lerp(hipPoint.y + 0.08f, kneeY, along);
+                return vertices.Where(v => v.x * side > 0 && Mathf.Abs(v.y - y) < 0.009f).ToArray();
+            }
+            float Width(Vector3[] section) => section.Max(v => v.x) - section.Min(v => v.x);
+            Vector3[] thighSection = Section(0.72f);
+            Vector3[] nearKnee = Section(0.96f);
+            Assert.That(thighSection, Is.Not.Empty, joint.ToString());
+            Assert.That(nearKnee, Is.Not.Empty, joint.ToString());
+            Assert.That(Width(thighSection), Is.InRange(0.135f, 0.191f), trousers.name);
+            Assert.That(thighSection.Max(v => v.z) - thighSection.Min(v => v.z), Is.InRange(0.155f, 0.204f), trousers.name);
+            Assert.That(Width(nearKnee), Is.LessThan(Width(thighSection)), trousers.name + " should taper into the knee");
+            AssertUniformPartFollows(trousers, thigh);
+        }
+    }
+
+    private static void AssertM35StudyProfile(Mesh shell, Mesh badge)
+    {
+        Vector3[] vertices = shell.vertices;
+        Bounds bounds = shell.bounds;
+        Assert.That(bounds.size.x, Is.GreaterThan(0.24f), "The helmet has room around the head");
+        float LowestAt(float depth) => vertices.Where(v => Mathf.Abs(v.x) < 0.016f &&
+            Mathf.Abs(v.z - depth) < 0.008f).Min(v => v.y);
+        float visorY = LowestAt(bounds.max.z);
+        float napeY = LowestAt(bounds.min.z);
+        float sideY = vertices.Where(v => Mathf.Abs(v.z) < 0.010f && Mathf.Abs(v.x) > 0.10f).Min(v => v.y);
+        float aboveEar = vertices.Where(v => Mathf.Abs(v.z - 0.10f) < 0.007f).Min(v => v.y);
+        float aheadOfEar = vertices.Where(v => Mathf.Abs(v.z - 0.035f) < 0.007f).Min(v => v.y);
+        Vector2[] uv = shell.uv;
+        IEnumerable<Vector3> At(float u, float v) => vertices.Where((_, i) =>
+            Mathf.Abs(uv[i].x - u) < 0.0001f && Mathf.Abs(uv[i].y - v) < 0.0001f);
+        Vector3 frontRim = At(0, 1).OrderByDescending(v => v.z).First();
+        Vector3 aboveRim = At(0, 8f / 9).OrderByDescending(v => v.z).First();
+        float browShoulder = At(0.125f, 1).OrderByDescending(v => v.z).First().y;
+        Assert.That(frontRim.y - browShoulder, Is.GreaterThan(0.010f), "The short peak arches over the brow");
+        Assert.That(aboveRim.y - frontRim.y, Is.GreaterThan(0.004f), "The shell slopes into the peak instead of forming a flat shelf");
+        float rearFlare = At(0.5f, 7f / 9).Min(v => v.z) - At(0.5f, 1).Min(v => v.z);
+        Assert.That(rearFlare, Is.InRange(0.009f, 0.021f), "The rear skirt stays close to the nape");
+        Assert.That(aboveEar - aheadOfEar, Is.GreaterThan(0.040f),
+            "The side edge steps down from the visor before flattening along the rear skirt");
+        Assert.That(visorY - napeY, Is.GreaterThan(0.068f), "The rear skirt sits distinctly below the visor");
+        Assert.That(sideY - napeY, Is.GreaterThan(0.015f), "The brim curves down from the temple to the nape");
+        Assert.That(Mathf.InverseLerp(visorY, bounds.max.y, badge.bounds.center.y), Is.InRange(0.42f, 0.60f),
+            "The badge belongs halfway up the front shell, not just above the visor");
+    }
+
+    private static void AssertWrappedCalfProfile(SkinnedMeshRenderer puttees, string name)
+    {
+        Mesh mesh = puttees.sharedMesh;
+        Vector3[] vertices = mesh.vertices;
+        foreach (float side in new[] { -1f, 1f })
+        {
+            float Depth(float height)
+            {
+                float depthMin = float.PositiveInfinity, depthMax = float.NegativeInfinity;
+                float y = Mathf.Lerp(mesh.bounds.min.y, mesh.bounds.max.y, height);
+                foreach (Vector3 vertex in vertices)
+                    if (Mathf.Sign(vertex.x) == side && Mathf.Abs(vertex.y - y) < 0.005f)
+                    {
+                        depthMin = Mathf.Min(depthMin, vertex.z);
+                        depthMax = Mathf.Max(depthMax, vertex.z);
+                    }
+                Assert.That(depthMax, Is.GreaterThan(depthMin), name);
+                return depthMax - depthMin;
+            }
+            float belly = Depth(0.67f);
+            Assert.That(belly, Is.GreaterThan(Depth(0.12f) * 1.35f), name);
+            Assert.That(belly, Is.GreaterThan(Depth(0.96f) * 1.10f), name);
+        }
+    }
+
+    private static Material AssertUniformPolishedLeather(Renderer[] renderers, string part)
+    {
+        Renderer renderer = Array.Find(renderers, r => r.name == part);
+        Assert.That(renderer, Is.Not.Null, part);
+        Material leather = renderer.sharedMaterial;
+        Assert.That(leather.IsKeywordEnabled("_CLEARCOATMAP"), Is.True, part);
+        Assert.That(leather.GetTexture("_ClearCoatMap"), Is.Not.Null, part);
+        Assert.That(leather.GetFloat("_Metallic"), Is.Zero, part);
+        return leather;
+    }
+
+    private static void AssertUniformPartFollows(SkinnedMeshRenderer part, Transform joint)
+    {
+        Assert.That(part, Is.Not.Null);
+        Assert.That(Array.Exists(part.bones, bone => bone == joint), Is.True, part.name);
+        var mesh = new Mesh();
+        Quaternion rotation = joint.localRotation;
+        try
+        {
+            part.BakeMesh(mesh);
+            Vector3[] before = mesh.vertices;
+            joint.localRotation = rotation * Quaternion.Euler(20, 0, 0);
+            part.BakeMesh(mesh);
+            Vector3[] after = mesh.vertices;
+            float largestDisplacement = 0;
+            for (int i = 0; i < before.Length; i++)
+                largestDisplacement = Mathf.Max(largestDisplacement, (before[i] - after[i]).sqrMagnitude);
+            Assert.That(largestDisplacement, Is.GreaterThan(0.005f * 0.005f), part.name);
+        }
+        finally
+        {
+            joint.localRotation = rotation;
+            UnityEngine.Object.Destroy(mesh);
         }
     }
 

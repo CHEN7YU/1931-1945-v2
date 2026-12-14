@@ -41,6 +41,37 @@ existing skinned uniform and equipment materials. These are incremental
 prototype surfaces, not finished character art: faces, clothing shape,
 first-person sleeves and animations remain rough.
 
+Two officer uniform studies, `NraOfficer` and `OpposingOfficer`, reuse the
+existing humanoid skeleton and hands. They have peaked caps, tailored
+four-pocket tunics, tall skinned boots, officer belts and shoulder straps,
+white gloves, and provisional insignia. Regenerate them via **Shanhe > Prepare
+officer uniform studies** after changing the source riflemen. They remain
+third-person preview prefabs, not assigned to squads or the first-person view.
+`NraInfantryStudy` and `OpposingInfantryStudy` similarly add fitted infantry
+clothing, short boots with laces, field bags and a canvas pack with separate
+shoulder webbing. The wrapped lower legs follow a tapered calf and ankle rather
+than a circular tube. The two NRA studies taper the thighs into the knees
+without changing the puttees or boot fit. The NRA infantry study has a worn
+graphite M35 shell with mottled wear and head clearance. A shallow, arched front
+peak blends into the shell, then drops ahead of the ear into a shortened rear skirt.
+Its canvas-covered canteen has a separate cap and sits opposite the satchel.
+The NRA officer cap has a forward-raised crown with gathered cloth at the sides
+and back, diagonal cloth folds above the cap badge, a front band seam, an arched
+black visor and a separate satin-leather strap. Both NRA studies have a sewn navy sleeve badge
+with a pale border and sun embroidery. The infantry sun sits midway up the front
+of the helmet shell; both headwear suns use brighter preview-only paint sized to
+the concept's hat and helmet proportions. The officer's square chest badge sits just above the
+wearer's left breast pocket, clear of the shoulder strap. The previews use folded collars
+with separate piped edges and embroidered tabs, shaped garment folds, and
+distinct wear textures on cloth and leather. A separate polish mask gives
+boots, belts and leather pouches different highlights without brightening
+their base color. Use **Shanhe > Prepare four
+uniform studies** to regenerate all four. These previews do not replace the
+gameplay riflemen and are not historical reconstructions.
+Keep the [original AI uniform concepts](../ArtReferences/UniformStudies/uniform-concept.png)
+and the [AI-generated NRA headwear turnaround](../ArtReferences/UniformStudies/ai-headwear-turnaround.png)
+as visual references. The side and rear views are AI interpretations, not historical sources.
+
 The three friendly 3v3 soldiers use Kevin Iglesias' original humanoid skeleton,
 animator layers and spine proxy. Their visible appearance is transferred at
 runtime from `Assets\Resources\Characters\NraRifleman AOAI projection.prefab`.

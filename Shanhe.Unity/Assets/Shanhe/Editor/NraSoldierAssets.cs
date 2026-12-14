@@ -18,6 +18,645 @@ namespace Shanhe.Editor
         private const string Generated = "Assets/Art/Characters/NraStudy";
         private const string TwillSource = "Assets/Art/Characters/UniformTwill";
         private static readonly Color UniformColor = new Color(0.45f, 0.46f, 0.36f);
+        private static readonly Color NraStudyBlueGrey = new Color(0.36f, 0.40f, 0.45f);
+
+        [MenuItem("Shanhe/Prepare four uniform studies")]
+        public static void PrepareFourUniformStudies()
+        {
+            PrepareInfantryUniformStudies();
+            PrepareOfficerUniformStudies();
+        }
+
+        [MenuItem("Shanhe/Prepare infantry uniform studies")]
+        public static void PrepareInfantryUniformStudies()
+        {
+            var scene = EditorSceneManager.NewPreviewScene();
+            try
+            {
+                Texture2D clothSurface = BuildStudyClothSurface();
+                Texture2D leatherSurface = BuildStudyLeatherSurface();
+                Texture2D leatherPolish = BuildStudyLeatherPolish();
+                Texture2D steelSurface = BuildStudySurface("Uniform study painted steel", null, 0.26f, 19);
+                PrepareInfantryUniformStudy(scene, false, clothSurface, leatherSurface, leatherPolish, steelSurface);
+                PrepareInfantryUniformStudy(scene, true, clothSurface, leatherSurface, leatherPolish, steelSurface);
+                AssetDatabase.SaveAssets();
+            }
+            finally { EditorSceneManager.ClosePreviewScene(scene); }
+        }
+
+        private static void PrepareInfantryUniformStudy(UnityEngine.SceneManagement.Scene scene, bool opposing,
+            Texture2D clothSurface, Texture2D leatherSurface, Texture2D leatherPolish, Texture2D steelSurface)
+        {
+            string source = opposing ? "OpposingRifleman" : "NraRifleman";
+            string variant = opposing ? "OpposingInfantryStudy" : "NraInfantryStudy";
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Output + "/" + source + ".prefab");
+            if (prefab == null) throw new InvalidOperationException("Missing source uniform: " + source);
+            var root = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
+            PrefabUtility.UnpackPrefabInstance(root, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+            root.name = variant;
+            var skin = Array.Find(root.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+                r => r.name == "Licensed human skin");
+            var tunic = Array.Find(root.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+                r => r.name == "Tunic and long sleeves");
+            if (skin == null || tunic == null || tunic.sharedMaterial == null)
+                throw new InvalidOperationException("Missing skinned body or tunic on " + source);
+            Transform[] bones = skin.bones;
+            Material cloth = StudyMaterial(variant + " wool cotton", tunic.sharedMaterial);
+            cloth.SetTexture("_BaseMap", clothSurface);
+            cloth.SetColor("_BaseColor", opposing ? new Color(0.55f, 0.48f, 0.32f) : NraStudyBlueGrey);
+            cloth.SetFloat("_Smoothness", 0.25f);
+            EditorUtility.SetDirty(cloth);
+            Material canvas = StudyMaterial(variant + " canvas", RequiredUniformMaterial("Woven puttees"));
+            canvas.SetTexture("_BaseMap", clothSurface);
+            canvas.SetTextureScale("_BaseMap", new Vector2(3, 3));
+            canvas.SetColor("_BaseColor", opposing ? new Color(0.49f, 0.43f, 0.30f) : new Color(0.54f, 0.48f, 0.36f));
+            canvas.SetFloat("_Smoothness", 0.12f);
+            EditorUtility.SetDirty(canvas);
+            Material wraps = StudyMaterial(variant + " cloth wraps", canvas);
+            wraps.SetColor("_BaseColor", opposing ? new Color(0.43f, 0.37f, 0.26f) : new Color(0.32f, 0.36f, 0.41f));
+            EditorUtility.SetDirty(wraps);
+            Material wornLeather = RequiredUniformMaterial("Cartridge pouch leather");
+            Material boots = StudyMaterial(variant + " worn boot leather", wornLeather);
+            boots.SetColor("_BaseColor", opposing ? new Color(0.30f, 0.21f, 0.15f) : new Color(0.24f, 0.21f, 0.18f));
+            CoatStudyLeather(boots, wornLeather, leatherSurface, leatherPolish, 0.54f, 0.49f, 0.84f);
+            Material harness = StudyMaterial(variant + " waxed belt leather", wornLeather);
+            harness.SetColor("_BaseColor", new Color(0.36f, 0.226f, 0.145f));
+            CoatStudyLeather(harness, wornLeather, leatherSurface, leatherPolish, 0.64f, 0.75f, 0.85f);
+            Material pouches = StudyMaterial(variant + " pouch leather", wornLeather);
+            pouches.SetColor("_BaseColor", harness.GetColor("_BaseColor"));
+            CoatStudyLeather(pouches, wornLeather, leatherSurface, leatherPolish, 0.55f, 0.58f, 0.78f);
+            Material lace = Material(variant + " boot laces", new Color(0.14f, 0.12f, 0.095f), 0.16f);
+            Material seams = Material(variant + " cloth seams", opposing ?
+                new Color(0.34f, 0.29f, 0.19f) : new Color(0.25f, 0.28f, 0.25f), 0.08f);
+            Material fittings = Material(variant + " worn brass", new Color(0.49f, 0.37f, 0.23f), 0.34f);
+            fittings.SetFloat("_Metallic", 0.45f);
+            EditorUtility.SetDirty(fittings);
+            Material sole = RequiredUniformMaterial("Worn shoe soles");
+            foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>(true))
+            {
+                switch (renderer.name)
+                {
+                    case "Tunic and long sleeves":
+                    case "Sewn tunic pockets":
+                    case "Tunic placket and cuffs":
+                    case "Double stitched garment seams":
+                    case "Sewn tunic fasteners":
+                    case "Period trousers":
+                    case "Cloth shoes":
+                    case "Layered shoe soles":
+                    case "Leather shoulder strap":
+                    case "Shoulder strap buckle":
+                    case "Shoulder strap stitching":
+                    case "Cloth leg wraps":
+                    case "Leather waist belt":
+                    case "Belt buckle":
+                    case "Chinese white sun helmet mark":
+                    case "Sewn infantry collar tabs":
+                    case "Collar tab edge stitches":
+                        UnityEngine.Object.DestroyImmediate(renderer.gameObject);
+                        break;
+                    case "Leather cartridge pouches":
+                        renderer.sharedMaterial = pouches;
+                        break;
+                    case "M1935 helmet shell":
+                    case "Type 90 inspired helmet":
+                        Material helmet = StudyMaterial(variant + " field painted steel", renderer.sharedMaterial);
+                        helmet.SetTexture("_BaseMap", steelSurface);
+                        helmet.SetColor("_BaseColor", opposing ? new Color(0.27f, 0.29f, 0.17f) :
+                            new Color(0.21f, 0.24f, 0.25f));
+                        helmet.SetFloat("_Smoothness", 0.38f);
+                        EditorUtility.SetDirty(helmet);
+                        renderer.sharedMaterial = helmet;
+                        if (!opposing)
+                        {
+                            if (!(renderer is SkinnedMeshRenderer shell))
+                                throw new InvalidOperationException("The M1935 study requires a skinned helmet.");
+                            FinishM35StudySteel(helmet);
+                            const string meshName = "Infantry study M1935 helmet shell";
+                            var builder = new NraUniformMesh(root.transform, shell.bones, infantryStudy: true);
+                            builder.Helmet();
+                            shell.sharedMesh = Store(builder.Finish(meshName), meshName);
+                        }
+                        break;
+                    case "Helmet chinstrap":
+                        if (!opposing) UnityEngine.Object.DestroyImmediate(renderer.gameObject);
+                        break;
+                    case "Helmet ventilation eyelet":
+                    case "Helmet ventilation recess":
+                        if (!opposing)
+                        {
+                            Vector3 point = root.transform.InverseTransformPoint(renderer.transform.position);
+                            point.x *= 1.08f;
+                            point.z = 0.004f + (point.z - 0.004f) * 1.05f;
+                            point.y += 0.003f;
+                            renderer.transform.position = root.transform.TransformPoint(point);
+                        }
+                        break;
+                    case "Standing tunic collar":
+                        renderer.sharedMaterial = cloth;
+                        break;
+                }
+            }
+            void Fitted(string name, Material material, Action<NraUniformMesh> build) =>
+                AddGarment(root, bones, name, material, build, infantryStudy: true, assetName: "Infantry study " + name);
+            Fitted("Infantry tunic and sleeves", cloth, m => m.Tunic());
+            Fitted("Infantry pocket flaps", cloth, m => m.Pockets());
+            Fitted("Infantry placket and cuffs", cloth, m => m.Construction());
+            Fitted("Infantry seam stitching", seams, m => m.Seams());
+            Fitted("Infantry buttons", fittings, m => m.Fasteners());
+            AddGarment(root, bones, "Infantry trousers", cloth, m => m.Trousers(tailoredThighs: !opposing),
+                infantryStudy: true, assetName: opposing ? "Infantry study Infantry trousers" : "Nra infantry study trousers");
+            Fitted("Infantry wrapped puttees", wraps, m => m.Puttees());
+            Fitted("Infantry short boots", boots, m => m.OfficerBootFeet(false));
+            Fitted("Infantry boot soles", sole, m => m.OfficerBootFeet(true));
+            Fitted("Infantry boot laces", lace, m => m.InfantryBootDetails());
+            Fitted("Infantry cross harness", canvas, m => m.InfantryCrossHarness());
+            Fitted("Infantry harness buckles", fittings, m =>
+            {
+                m.InfantryHarnessHardware();
+                m.InfantryPackBuckles();
+                m.OfficerWaistBuckle();
+            });
+            Fitted("Infantry waist belt", harness, m => m.Belt());
+            Fitted("Infantry field pack", canvas, m => m.InfantryPack());
+            Fitted("Infantry pack webbing", canvas, m => m.InfantryPackWebbing());
+            AddGarment(root, bones, "Infantry field bags", canvas,
+                m => m.InfantryFieldEquipment(nraSatchelOnly: !opposing), infantryStudy: true,
+                assetName: opposing ? "Infantry study Infantry field bags" : "Nra infantry study satchel");
+            AddGarment(root, bones, "Infantry satchel flap", canvas,
+                m => m.InfantryEquipmentFlaps(mirrored: !opposing), infantryStudy: true,
+                assetName: opposing ? "Infantry study Infantry satchel flap" : "Nra infantry study satchel flap");
+            if (!opposing)
+            {
+                Material canteen = StudyMaterial("Nra infantry canteen canvas", canvas);
+                canteen.SetColor("_BaseColor", new Color(0.38f, 0.35f, 0.31f));
+                EditorUtility.SetDirty(canteen);
+                Material canteenCap = Material("Nra infantry canteen cap", new Color(0.13f, 0.15f, 0.15f), 0.38f);
+                Material canteenSeam = Material("Nra infantry canteen seams", new Color(0.22f, 0.20f, 0.17f), 0.12f);
+                Fitted("Infantry canteen", canteen, m => m.NraCanteen(false));
+                Fitted("Infantry canteen cap", canteenCap, m => m.NraCanteen(true));
+                Fitted("Infantry canteen seam", canteenSeam, m => m.NraCanteenSeams());
+            }
+            AddStudyCollar(root, bones, cloth, variant, false, opposing);
+            if (!opposing)
+            {
+                Material insignia = NraStudyHeadwearInsignia();
+                Fitted("Helmet chinstrap", RequiredUniformMaterial("Cartridge pouch leather"), m => m.Chinstrap());
+                Fitted("Infantry helmet badge", insignia, m => m.InfantryHelmetBadge());
+                Fitted("Infantry sleeve patch", NraSleevePatchMaterial(clothSurface), m => m.NraSleevePatch());
+            }
+            if (PrefabUtility.SaveAsPrefabAsset(root, Output + "/" + variant + ".prefab") == null)
+                throw new IOException("Could not save " + variant);
+        }
+
+        private static Material StudyMaterial(string name, Material source)
+        {
+            string path = Generated + "/" + name + ".mat";
+            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (material == null)
+            {
+                material = new Material(source);
+                AssetDatabase.CreateAsset(material, path);
+            }
+            else material.CopyPropertiesFromMaterial(source);
+            material.name = name;
+            EditorUtility.SetDirty(material);
+            return material;
+        }
+
+        [MenuItem("Shanhe/Prepare officer uniform studies")]
+        public static void PrepareOfficerUniformStudies()
+        {
+            var scene = EditorSceneManager.NewPreviewScene();
+            try
+            {
+                Texture2D clothSurface = BuildStudyClothSurface();
+                Texture2D leatherSurface = BuildStudyLeatherSurface();
+                Texture2D leatherPolish = BuildStudyLeatherPolish();
+                PrepareOfficerUniformStudy(scene, false, clothSurface, leatherSurface, leatherPolish);
+                PrepareOfficerUniformStudy(scene, true, clothSurface, leatherSurface, leatherPolish);
+                AssetDatabase.SaveAssets();
+            }
+            finally { EditorSceneManager.ClosePreviewScene(scene); }
+        }
+
+        private static void PrepareOfficerUniformStudy(UnityEngine.SceneManagement.Scene scene, bool opposing,
+            Texture2D clothSurface, Texture2D leatherSurface, Texture2D leatherPolish)
+        {
+            string source = opposing ? "OpposingRifleman" : "NraRifleman";
+            string variant = opposing ? "OpposingOfficer" : "NraOfficer";
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Output + "/" + source + ".prefab");
+            if (prefab == null) throw new InvalidOperationException("Missing source uniform: " + source);
+            var root = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
+            PrefabUtility.UnpackPrefabInstance(root, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+            root.name = variant + " uniform study";
+            var skin = Array.Find(root.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+                r => r.name == "Licensed human skin");
+            if (skin == null) throw new InvalidOperationException("Missing humanoid skin on " + source);
+            Transform[] bones = skin.bones;
+            var tunic = Array.Find(root.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+                r => r.name == "Tunic and long sleeves");
+            if (tunic == null || tunic.sharedMaterial == null)
+                throw new InvalidOperationException("Missing tunic on " + source);
+            Material cloth = StudyMaterial(variant + " cotton", tunic.sharedMaterial);
+            cloth.SetTexture("_BaseMap", clothSurface);
+            cloth.SetColor("_BaseColor", opposing ? new Color(0.55f, 0.48f, 0.34f) : NraStudyBlueGrey);
+            EditorUtility.SetDirty(cloth);
+            Material gloves = Material(variant + " white gloves", new Color(0.86f, 0.85f, 0.78f), 0.12f);
+            Material visor = Material(variant + " cap visor",
+                opposing ? new Color(0.23f, 0.131f, 0.075f) : new Color(0.055f, 0.058f, 0.064f), 0.35f);
+            Material capStrap = opposing ? visor : Material("Nra officer cap satin leather strap",
+                new Color(0.087f, 0.091f, 0.102f), 0.32f);
+            Material boots = Material(variant + " polished boots",
+                opposing ? new Color(0.26f, 0.154f, 0.109f) : new Color(0.145f, 0.139f, 0.124f), 0.53f);
+            Material harness = Material("Officer satin strap leather", new Color(0.34f, 0.186f, 0.113f), 0.34f);
+            Material belt = Material("Officer mahogany harness", harness.GetColor("_BaseColor"), 0.34f);
+            Material seam = Material("Officer muted stitching", new Color(0.34f, 0.30f, 0.22f), 0.12f);
+            Material trim = Material("Officer dull brass", new Color(0.64f, 0.46f, 0.23f), 0.28f);
+            trim.SetFloat("_Metallic", 0.55f);
+            trim.SetFloat("_Smoothness", 0.4f);
+            EditorUtility.SetDirty(trim);
+            Material sole = RequiredUniformMaterial("Worn shoe soles");
+            Material wornLeather = RequiredUniformMaterial("Cartridge pouch leather");
+            ConfigureStudyLeather(harness, wornLeather, leatherSurface, 0.23f);
+            CoatStudyLeather(belt, wornLeather, leatherSurface, leatherPolish, 0.65f, 0.75f, 0.85f);
+            CoatStudyLeather(boots, wornLeather, leatherSurface, leatherPolish, 0.69f, 0.88f, 0.90f);
+            CoatStudyLeather(visor, wornLeather, leatherSurface, leatherPolish,
+                opposing ? 0.46f : 0.79f, opposing ? 0.36f : 0.90f, opposing ? 0.80f : 0.92f);
+            if (!opposing) ConfigureStudyLeather(capStrap, wornLeather, leatherSurface, 0.32f);
+            foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>(true))
+            {
+                switch (renderer.name)
+                {
+                    case "M1935 helmet shell":
+                    case "Type 90 inspired helmet":
+                    case "Opposing army helmet star":
+                    case "Chinese white sun helmet mark":
+                    case "Helmet ventilation eyelet":
+                    case "Helmet ventilation recess":
+                    case "Helmet chinstrap":
+                    case "Tunic and long sleeves":
+                    case "Sewn tunic pockets":
+                    case "Tunic placket and cuffs":
+                    case "Double stitched garment seams":
+                    case "Sewn tunic fasteners":
+                    case "Period trousers":
+                    case "Sewn infantry collar tabs":
+                    case "Collar tab edge stitches":
+                    case "Leather waist belt":
+                    case "Belt buckle":
+                    case "Leather shoulder strap":
+                    case "Shoulder strap buckle":
+                    case "Shoulder strap stitching":
+                    case "Leather cartridge pouches":
+                    case "Cartridge pouch saddle stitches":
+                    case "Cartridge pouch fastening studs":
+                    case "Cloth leg wraps":
+                    case "Cloth shoes":
+                    case "Layered shoe soles":
+                        UnityEngine.Object.DestroyImmediate(renderer.gameObject);
+                        break;
+                    case "Articulated hands":
+                        renderer.sharedMaterial = gloves;
+                        break;
+                    case "Standing tunic collar":
+                        renderer.sharedMaterial = cloth;
+                        break;
+                }
+            }
+            void Fitted(string name, Material material, Action<NraUniformMesh> build, bool factionSpecific = false) =>
+                AddGarment(root, bones, name, material, build, officer: true,
+                    assetName: factionSpecific && opposing ? "Opposing " + name : name);
+
+            Fitted("Officer cloth cap", cloth, m => m.OfficerCap(opposing), factionSpecific: true);
+            AddGarment(root, bones, "Officer cap visor", visor, m => m.OfficerVisor(opposing), officer: true,
+                assetName: opposing ? "Officer cap visor" : "Nra officer cap visor");
+            Fitted("Officer cap leather band", capStrap, m => m.OfficerCapBand(opposing), factionSpecific: true);
+            Fitted("Officer cap badge", opposing ? trim : NraStudyHeadwearInsignia(),
+                m => m.OfficerCapBadge(opposing), factionSpecific: true);
+            if (!opposing)
+            {
+                Material capBand = StudyMaterial("Nra officer cap woven band", cloth);
+                Material welts = StudyMaterial("Nra officer cap blue-grey piping", cloth);
+                capBand.SetColor("_BaseColor", new Color(0.28f, 0.32f, 0.37f));
+                welts.SetColor("_BaseColor", new Color(0.31f, 0.35f, 0.40f));
+                EditorUtility.SetDirty(capBand);
+                EditorUtility.SetDirty(welts);
+                Fitted("Officer cap woven band", capBand, m => m.OfficerCapClothBand());
+                Fitted("Officer cap welt seams", welts, m => m.OfficerCapWelts());
+                Fitted("Officer sleeve patch", NraSleevePatchMaterial(clothSurface), m => m.NraSleevePatch());
+            }
+            Fitted("Officer tailored tunic", cloth, m => m.Tunic());
+            Fitted("Officer four pocket flaps", cloth, m => m.Pockets());
+            Fitted("Officer placket and cuffs", cloth, m => m.Construction());
+            Fitted("Officer tailored seams", seam, m => m.Seams());
+            AddGarment(root, bones, "Officer trousers", cloth, m => m.Trousers(tailoredThighs: !opposing),
+                officer: true, assetName: opposing ? "Officer trousers" : "Nra officer study trousers");
+            Fitted("Officer tall boot shafts", boots, m => m.OfficerBootShafts());
+            Fitted("Officer boot uppers", boots, m => m.OfficerBootFeet(false));
+            Fitted("Officer boot soles", sole, m => m.OfficerBootFeet(true));
+            AddStudyCollar(root, bones, cloth, variant, true, opposing);
+            Fitted("Officer waist belt", belt, m => m.Belt());
+            AddGarment(root, bones, "Officer shoulder strap", harness, m => m.ShoulderStrap(mirrored: !opposing),
+                officer: true, assetName: opposing ? "Officer shoulder strap" : "Nra officer shoulder strap");
+            Fitted("Officer brass fittings", trim, m =>
+            {
+                m.Fasteners();
+                m.OfficerWaistBuckle();
+                m.ShoulderStrapBuckle(mirrored: !opposing);
+            }, factionSpecific: true);
+            if (!opposing)
+                Fitted("Officer chest cloth patch", NraOfficerChestPatchMaterial(), m => m.OfficerChestPatch());
+            if (PrefabUtility.SaveAsPrefabAsset(root, Output + "/" + variant + ".prefab") == null)
+                throw new IOException("Could not save " + variant);
+        }
+
+        private static void AddStudyCollar(GameObject root, Transform[] bones, Material cloth, string variant,
+            bool officer, bool opposing)
+        {
+            string role = officer ? "Officer" : "Infantry";
+            Material facing = Material(variant + " rank cloth",
+                opposing ? new Color(0.48f, 0.071f, 0.046f) :
+                officer ? new Color(0.48f, 0.30f, 0.108f) : new Color(0.19f, 0.24f, 0.30f), 0.15f);
+            Material edge = Material(variant + " collar piping",
+                officer ? new Color(0.69f, 0.60f, 0.42f) :
+                opposing ? new Color(0.45f, 0.38f, 0.25f) : new Color(0.43f, 0.48f, 0.53f), 0.12f);
+            Material embroidery = Material(variant + " collar embroidery",
+                officer || opposing ? new Color(0.88f, 0.65f, 0.31f) : new Color(0.70f, 0.74f, 0.77f), 0.24f);
+            void CollarPart(string part, Material material, Action<NraUniformMesh> build, bool factionSpecific = false)
+            {
+                string name = role + " " + part;
+                string assetName = factionSpecific && opposing ? "Opposing " + name : name;
+                AddGarment(root, bones, name, material, build, officer: officer, infantryStudy: !officer, assetName: assetName);
+            }
+            CollarPart("folded collar", cloth, m => m.StudyFoldedCollar());
+            CollarPart("collar piping", edge, m => m.StudyCollarPiping());
+            CollarPart("collar tabs", facing, m => m.StudyRankTabs());
+            CollarPart("collar embroidery", embroidery, m => m.StudyCollarEmbroidery(opposing), factionSpecific: true);
+        }
+
+        private static Material RequiredUniformMaterial(string name)
+        {
+            Material material = AssetDatabase.LoadAssetAtPath<Material>(Generated + "/" + name + ".mat");
+            if (material == null) throw new InvalidOperationException("Missing prepared uniform material: " + name);
+            return material;
+        }
+
+        private static Material NraStudyHeadwearInsignia()
+        {
+            Material original = RequiredUniformMaterial("White sun helmet paint");
+            var source = original.GetTexture("_BaseMap") as Texture2D;
+            if (source == null) throw new InvalidOperationException("Missing white sun insignia texture.");
+            var texture = new Texture2D(source.width, source.height, TextureFormat.RGBA32, true);
+            Color[] pixels = source.GetPixels();
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                Color pixel = pixels[i];
+                if (pixel.grayscale > 0.30f && pixel.a > 0)
+                {
+                    float alpha = pixel.a;
+                    pixel = Color.Lerp(pixel, Color.white, 0.80f);
+                    pixel.a = alpha;
+                    pixels[i] = pixel;
+                }
+            }
+            texture.SetPixels(pixels);
+            texture.Apply(true, false);
+            Texture2D saved = StoreTexture(texture, "Nra study bright headwear insignia");
+            saved.wrapMode = TextureWrapMode.Clamp;
+            EditorUtility.SetDirty(saved);
+            Material material = StudyMaterial("Nra study bright white sun", original);
+            material.SetTexture("_BaseMap", saved);
+            EditorUtility.SetDirty(material);
+            return material;
+        }
+
+        private static Texture2D BuildStudyClothSurface() =>
+            BuildStudySurface("Uniform study twill wear", RequiredStudyAlbedo("ScannedTwillAlbedo"), 0.13f, 71);
+
+        private static void FinishM35StudySteel(Material helmet)
+        {
+            const int size = 256;
+            var paint = new Texture2D(size, size, TextureFormat.RGBA32, true);
+            var relief = new Texture2D(size, size, TextureFormat.RGBA32, true, true);
+            var albedo = new Color[size * size];
+            var normals = new Color[size * size];
+            var pits = new float[size * size];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    float u = (x + 0.5f) / size, v = (y + 0.5f) / size;
+                    float broad = TileStudyNoise(u, v, 9, 47, 21);
+                    float cloudy = TileStudyNoise(u, v, 4, 17, 61);
+                    float speckle = TileStudyNoise(u, v, 44, 37, 51);
+                    float grains = TileStudyNoise(u, v, 116, 71, 13);
+                    float nick = Mathf.Clamp01((grains - 0.67f) * 4.5f) *
+                        Mathf.SmoothStep(0.18f, 1, Mathf.InverseLerp(0.88f, 0.995f, v));
+                    float shade = Mathf.Clamp(0.30f + 0.40f * (cloudy - 0.5f) +
+                        0.27f * (broad - 0.5f) + 0.10f * (speckle - 0.5f) +
+                        0.055f * (grains - 0.5f) + nick * 0.12f, 0.12f, 0.52f);
+                    int i = y * size + x;
+                    albedo[i] = new Color(shade, shade * 0.99f, shade * 0.96f,
+                        Mathf.Clamp01(0.49f + 0.34f * broad + 0.20f * nick - 0.12f * grains));
+                    pits[i] = 0.13f * grains + 0.06f * broad;
+                }
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = pits[y * size + (x + size - 1) % size] - pits[y * size + (x + 1) % size];
+                    float dy = pits[Mathf.Max(0, y - 1) * size + x] - pits[Mathf.Min(size - 1, y + 1) * size + x];
+                    Vector3 n = new Vector3(dx, dy, 1).normalized;
+                    normals[y * size + x] = new Color(0.5f + 0.5f * n.x, 0.5f + 0.5f * n.y, n.z, 1);
+                }
+            paint.SetPixels(albedo);
+            relief.SetPixels(normals);
+            paint.Apply(true, false);
+            relief.Apply(true, false);
+            Texture2D surface = StoreTexture(paint, "M35 study worn graphite paint");
+            surface.wrapModeV = TextureWrapMode.Clamp;
+            EditorUtility.SetDirty(surface);
+            helmet.SetTexture("_BaseMap", surface);
+            helmet.SetColor("_BaseColor", Color.white);
+            helmet.SetFloat("_Metallic", 0.30f);
+            helmet.SetFloat("_Smoothness", 0.77f);
+            helmet.SetFloat("_SmoothnessTextureChannel", 1);
+            helmet.EnableKeyword("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A");
+            helmet.SetTexture("_BumpMap", StoreTexture(relief, "M35 study paint pitting"));
+            helmet.SetFloat("_BumpScale", 0.9f);
+            helmet.EnableKeyword("_NORMALMAP");
+            EditorUtility.SetDirty(helmet);
+        }
+
+        private static Material NraOfficerChestPatchMaterial()
+        {
+            const int size = 96;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, true);
+            Texture2D emblem = RequiredStudyAlbedo("HelmetMark");
+            var pixels = new Color[size * size];
+            var navy = new Color(0.070f, 0.099f, 0.168f);
+            var mutedGold = new Color(0.78f, 0.65f, 0.41f);
+            var boundEdge = new Color(0.37f, 0.31f, 0.24f);
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    Vector2 p = new Vector2((x + 0.5f) / size, (y + 0.5f) / size) - Vector2.one * 0.5f;
+                    float edge = 2 * Mathf.Max(Mathf.Abs(p.x), Mathf.Abs(p.y));
+                    Color color;
+                    if (edge > 0.92f) color = boundEdge;
+                    else if (edge > 0.74f) color = mutedGold;
+                    else
+                    {
+                        Vector2 uv = p / 0.74f + Vector2.one * 0.5f;
+                        Color sun = emblem.GetPixelBilinear(uv.x, uv.y);
+                        color = Color.Lerp(navy, sun, sun.a);
+                    }
+                    color *= 0.91f + 0.09f * Mathf.Cos((x - y) * 2f);
+                    color.a = 1;
+                    pixels[y * size + x] = color;
+                }
+            texture.SetPixels(pixels);
+            texture.Apply(true, false);
+            Texture2D albedo = StoreTexture(texture, "Nra officer square chest insignia");
+            albedo.wrapMode = TextureWrapMode.Clamp;
+            EditorUtility.SetDirty(albedo);
+            Material patch = Material("Nra officer woven chest insignia", Color.white, 0.22f);
+            patch.SetTexture("_BaseMap", albedo);
+            EditorUtility.SetDirty(patch);
+            return patch;
+        }
+
+        private static Material NraSleevePatchMaterial(Texture2D cloth)
+        {
+            const int width = 128, height = 166;
+            var texture = new Texture2D(width, height, TextureFormat.RGBA32, true);
+            var pixels = new Color[width * height];
+            var navy = new Color(0.065f, 0.103f, 0.174f);
+            var paleThread = new Color(0.78f, 0.77f, 0.69f);
+            var binding = new Color(0.39f, 0.43f, 0.47f);
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                {
+                    float u = (x + 0.5f) / width, v = (y + 0.5f) / height;
+                    Vector2 p = new Vector2(2 * u - 1, (2 * v - 1) * height / width);
+                    Vector2 box = new Vector2(Mathf.Abs(p.x) - 0.82f, Mathf.Abs(p.y) - 1.10f);
+                    float edge = Vector2.Max(box, Vector2.zero).magnitude +
+                        Mathf.Min(Mathf.Max(box.x, box.y), 0) - 0.12f;
+                    float stitch = box.x > box.y ? p.y : p.x;
+                    float radius = p.magnitude;
+                    float ray = 1 - Mathf.Abs(Mathf.DeltaAngle(0, Mathf.Atan2(p.x, p.y) * Mathf.Rad2Deg * 12)) / 180;
+                    bool sun = radius < 0.29f || radius > 0.337f && radius < Mathf.Lerp(0.40f, 0.66f, ray);
+                    Color color = navy;
+                    if (edge > -0.13f && edge < -0.032f)
+                        color = edge > -0.105f && Mathf.Repeat(stitch * 18f, 1) < 0.76f ? paleThread : binding;
+                    else if (sun)
+                        color = paleThread;
+                    float grain = cloth.GetPixelBilinear(u * 3, v * 3).grayscale;
+                    color *= Mathf.Lerp(0.70f, 1f, grain) * (0.90f + 0.10f * Mathf.Cos((x - y) * 1.8f));
+                    color.a = edge <= 0 ? 1 : 0;
+                    pixels[y * width + x] = color;
+                }
+            texture.SetPixels(pixels);
+            texture.Apply(true, false);
+            Texture2D albedo = StoreTexture(texture, "Nra embroidered sleeve patch");
+            albedo.wrapMode = TextureWrapMode.Clamp;
+            EditorUtility.SetDirty(albedo);
+            Material patch = Material("Nra dark woven sleeve badge", Color.white, 0.20f);
+            patch.SetTexture("_BaseMap", albedo);
+            patch.SetFloat("_AlphaClip", 1);
+            patch.SetFloat("_Cutoff", 0.5f);
+            patch.EnableKeyword("_ALPHATEST_ON");
+            patch.renderQueue = (int)RenderQueue.AlphaTest;
+            EditorUtility.SetDirty(patch);
+            return patch;
+        }
+
+        private static Texture2D BuildStudyLeatherSurface() =>
+            BuildStudySurface("Uniform study leather wear", RequiredStudyAlbedo("OriginalLeatherGrain"), 0.23f, 43);
+
+        private static void CoatStudyLeather(Material material, Material source, Texture2D albedo, Texture2D polish,
+            float smoothness, float coat, float coatSmoothness)
+        {
+            Shader shader = Shader.Find("Universal Render Pipeline/Complex Lit");
+            if (shader == null) throw new InvalidOperationException("Missing URP Complex Lit for uniform leather.");
+            material.shader = shader;
+            ConfigureStudyLeather(material, source, albedo, 0.17f);
+            material.SetFloat("_Metallic", 0);
+            material.SetFloat("_Smoothness", smoothness);
+            material.SetFloat("_ClearCoat", 1);
+            material.SetTexture("_ClearCoatMap", polish);
+            material.SetFloat("_ClearCoatMask", coat);
+            material.SetFloat("_ClearCoatSmoothness", coatSmoothness);
+            material.DisableKeyword("_CLEARCOAT");
+            material.EnableKeyword("_CLEARCOATMAP");
+            EditorUtility.SetDirty(material);
+        }
+
+        private static void ConfigureStudyLeather(Material material, Material source, Texture2D albedo, float grain)
+        {
+            material.SetTexture("_BaseMap", albedo);
+            material.SetTexture("_BumpMap", source.GetTexture("_BumpMap"));
+            material.SetFloat("_BumpScale", grain);
+            material.EnableKeyword("_NORMALMAP");
+            EditorUtility.SetDirty(material);
+        }
+
+        private static Texture2D BuildStudyLeatherPolish()
+        {
+            const int size = 256;
+            Texture2D grain = RequiredStudyAlbedo("OriginalLeatherGrain");
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, true, true);
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    float u = (x + 0.5f) / size, v = (y + 0.5f) / size;
+                    float rub = TileStudyNoise(u, v, 4, 43, 17) * 0.75f + TileStudyNoise(u, v, 19, 62, 12) * 0.25f;
+                    float pores = grain.GetPixelBilinear(u, v).grayscale;
+                    pixels[y * size + x] = new Color(Mathf.Lerp(0.35f, 1, rub),
+                        Mathf.Clamp01(0.77f + 0.24f * rub + 0.12f * (pores - 0.85f)), 0, 1);
+                }
+            texture.SetPixels(pixels);
+            texture.Apply(true, false);
+            return StoreTexture(texture, "Uniform study leather polish");
+        }
+
+        private static Texture2D RequiredStudyAlbedo(string name)
+        {
+            var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(Generated + "/" + name + ".asset");
+            if (texture == null || !texture.isReadable)
+                throw new InvalidOperationException("Missing readable uniform albedo: " + name);
+            return texture;
+        }
+
+        private static Texture2D BuildStudySurface(string name, Texture2D source, float variation, int seed)
+        {
+            const int size = 512;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, true);
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    float u = (x + 0.5f) / size, v = (y + 0.5f) / size;
+                    float mottling = (TileStudyNoise(u, v, 4, seed, 17) - 0.5f) * 1.65f +
+                        (TileStudyNoise(u, v, 17, seed, 7) - 0.5f) * 0.85f;
+                    float fleck = (TileStudyNoise(u, v, 93, seed, 65) - 0.5f) * 0.28f;
+                    Color grain = source ? source.GetPixelBilinear(u, v) : new Color(0.90f, 0.90f, 0.90f);
+                    Color color = grain * (1 + variation * (mottling + fleck));
+                    color.a = 1;
+                    pixels[y * size + x] = color;
+                }
+            texture.SetPixels(pixels);
+            texture.Apply(true, false);
+            return StoreTexture(texture, name);
+        }
+
+        private static float TileStudyNoise(float u, float v, float scale, float seed, float offset)
+        {
+            float x = u * scale + seed, y = v * scale + offset;
+            float xu = u * u * (3 - 2 * u), yv = v * v * (3 - 2 * v);
+            return Mathf.Lerp(Mathf.Lerp(Mathf.PerlinNoise(x, y), Mathf.PerlinNoise(x - scale, y), xu),
+                Mathf.Lerp(Mathf.PerlinNoise(x, y - scale), Mathf.PerlinNoise(x - scale, y - scale), xu), yv);
+        }
 
         [MenuItem("Shanhe/Refresh rifleman clothing detail")]
         public static void RefreshClothingDetail()
@@ -769,14 +1408,15 @@ namespace Shanhe.Editor
             part.GetComponent<Renderer>().sharedMaterial = material;
         }
 
-        private static void AddGarment(GameObject root, Transform[] bones, string name, Material material, Action<NraUniformMesh> build)
+        private static void AddGarment(GameObject root, Transform[] bones, string name, Material material,
+            Action<NraUniformMesh> build, bool officer = false, string assetName = null, bool infantryStudy = false)
         {
-            var builder = new NraUniformMesh(root.transform, bones);
+            var builder = new NraUniformMesh(root.transform, bones, officer, infantryStudy);
             build(builder);
             var part = new GameObject(name);
             part.transform.SetParent(root.transform, false);
             var renderer = part.AddComponent<SkinnedMeshRenderer>();
-            renderer.sharedMesh = Store(builder.Finish(name), name);
+            renderer.sharedMesh = Store(builder.Finish(assetName ?? name), assetName ?? name);
             renderer.bones = bones;
             renderer.rootBone = Find(bones, "Pelvis");
             renderer.sharedMaterial = material;
