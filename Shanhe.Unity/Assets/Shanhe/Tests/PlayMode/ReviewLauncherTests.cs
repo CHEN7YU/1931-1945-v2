@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using NUnit.Framework;
@@ -2373,6 +2374,33 @@ public sealed class ReviewLauncherTests
         stack.Remove(overlay);
         float captureDelta = Time.captureDeltaTime;
         bool capture = !changeLane && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SHANHE_RIFLE_REVIEW_PATH"));
+        string diagnosticsPath = rate == 60 ? Environment.GetEnvironmentVariable("SHANHE_SPRINT_DIAGNOSTICS_PATH") : null;
+        using var trajectory = string.IsNullOrEmpty(diagnosticsPath) ? null : new StreamWriter(diagnosticsPath);
+        using var driftCsv = trajectory == null ? null : new StreamWriter(Path.ChangeExtension(diagnosticsPath, ".sole.csv"));
+#if UNITY_EDITOR
+        using var plantCsv = trajectory == null ? null : new StreamWriter(Path.ChangeExtension(diagnosticsPath, ".plant.csv"));
+        plantCsv?.WriteLine("frame,time_s,side,support,previous_support,reach,elapsed,blend,has_anchor,transition," +
+            "input_right,input_forward,output_right,output_forward,anchor_right,anchor_forward," +
+            "pivot_section,pivot_index,pivot_x,pivot_y,pivot_z,compensation_right,compensation_forward");
+        var plantSamples = new NraRifleman.SprintPlantDiagnostic?[2];
+        void SamplePlant(NraRifleman.SprintPlantDiagnostic sample) => plantSamples[sample.IsLeft ? 0 : 1] = sample;
+#endif
+        trajectory?.WriteLine("frame,time_s,side,weight,contact,edge,sole_gap_m,high_swing,ankle_from_thigh_right_m," +
+            "thigh_right_m,thigh_forward_m,thigh_up_m,knee_right_m,knee_forward_m,knee_up_m," +
+            "ankle_right_m,ankle_forward_m,ankle_up_m,root_world_x_m,root_world_y_m,root_world_z_m," +
+            "unplanted_target_right_m,unplanted_target_forward_m,unplanted_target_up_m," +
+            "final_target_right_m,final_target_forward_m,final_target_up_m");
+        driftCsv?.WriteLine("frame,time_s,side,vertex,right_m_s,forward_m_s,horizontal_m_s");
+        var (leftContact, rightContact) = ((bool?)null, (bool?)null);
+        float sampledWeight = 0;
+        Vector3 leftUnplanted = default, rightUnplanted = default, leftGoal = default, rightGoal = default;
+#if UNITY_EDITOR
+        void SampleTargets(float weight, Vector3 leftInitial, Vector3 rightInitial, Vector3 leftFinal, Vector3 rightFinal)
+        {
+            sampledWeight = weight;
+            (leftUnplanted, rightUnplanted, leftGoal, rightGoal) = (leftInitial, rightInitial, leftFinal, rightFinal);
+        }
+#endif
         float delta = 1f / rate;
         int jogStart = 2 * rate / 5, sprintStart = 2 * rate, cruiseEnd = 4 * rate;
         int stop = cruiseEnd + (changeLane ? 2 * rate / 5 : 0), frames = stop + 23 * rate / 30;
@@ -2381,15 +2409,44 @@ public sealed class ReviewLauncherTests
         float minimumStepWidth = float.PositiveInfinity, maximumReach = 0;
         float minShoulderYaw = float.PositiveInfinity, maxShoulderYaw = float.NegativeInfinity;
         float brakingLean = 0, idleLean = 0;
+        float minimumHipX = float.PositiveInfinity, maximumHipX = float.NegativeInfinity;
+        float minimumNeckX = float.PositiveInfinity, maximumNeckX = float.NegativeInfinity;
+        float minimumPelvisYaw = float.PositiveInfinity, maximumPelvisYaw = float.NegativeInfinity;
+        float maximumPelvisRoll = 0, maximumTorsoRoll = 0;
         var supportKneeTurn = new List<float>();
+        var leftSwingLateral = new List<float>();
+        var rightSwingLateral = new List<float>();
         var leftStride = new List<(float gap, float flexion)>();
         var rightStride = new List<(float gap, float flexion)>();
         var leftGroundDrift = new List<float>();
         var rightGroundDrift = new List<float>();
         var previousPlanted = new bool[leftSole.Length];
         var previousSolePosition = new Vector3[leftSole.Length];
+        int touchdownVertexSamples = 0;
+        float touchdownVertexPeak = 0;
         float maxHipSpeed = 0, previousHipHeight = 0;
         const float contactBand = 0.024f;
+        string Coordinates(Vector3 point)
+        {
+            Vector3 local = player.transform.InverseTransformPoint(point);
+            return FormattableString.Invariant($"{local.x:R},{local.z:R},{local.y:R}");
+        }
+        void WriteTrajectory(int frame, string side, Transform thigh, Transform knee, Transform foot,
+            Transform otherFoot, float gap, Vector3 unplanted, Vector3 goal, ref bool? previous)
+        {
+            bool? contact = float.IsPositiveInfinity(gap) ? null : gap <= contactBand;
+            string edge = previous.HasValue && contact.HasValue && previous != contact
+                ? contact.Value ? "touchdown" : "liftoff" : "";
+            previous = contact;
+            Vector3 root = player.transform.position;
+            float lateral = Vector3.Dot(foot.position - thigh.position, player.transform.right);
+            int swinging = foot.position.y >= otherFoot.position.y + 0.1f ? 1 : 0;
+            string targets = sampledWeight > 0 ? Coordinates(unplanted) + "," + Coordinates(goal) : ",,,,,";
+            trajectory.WriteLine(FormattableString.Invariant($"{frame},{frame * delta:R},{side},{sampledWeight:R},") +
+                (contact.HasValue ? $"{(contact.Value ? 1 : 0)},{edge},{gap.ToString("R", CultureInfo.InvariantCulture)}," : ",,,") +
+                FormattableString.Invariant($"{swinging},{lateral:R},{Coordinates(thigh.position)},{Coordinates(knee.position)},") +
+                FormattableString.Invariant($"{Coordinates(foot.position)},{root.x:R},{root.y:R},{root.z:R},{targets}"));
+        }
         float KneeFlexion(Transform thigh, Transform knee, Transform foot) =>
             Vector3.Angle(knee.position - thigh.position, foot.position - knee.position);
         void MeasureSupportKnee(Transform thigh, Transform knee, Transform foot, Transform toes)
@@ -2420,6 +2477,8 @@ public sealed class ReviewLauncherTests
                 landings++;
             }
             Assert.That(deepestGap, Is.GreaterThan(-0.008f), $"{side} sole must not clip through the street.");
+            if (rate == 60 && side == "left")
+                Assert.That(deepestGap, Is.GreaterThanOrEqualTo(0.001f), "Do not lower the left sole below its previous clearance.");
             Assert.That(landings, Is.GreaterThanOrEqualTo(2), $"Measure repeated landings on the {side} boot.");
             Assert.That(drift.Count, Is.GreaterThan(200), $"Measure consecutive planted sole points on the {side} boot.");
             drift.Sort();
@@ -2428,9 +2487,18 @@ public sealed class ReviewLauncherTests
                 $"minimum clearance {deepestGap:F3} m, drift median {median:F3} and p90 {p90:F3} m/s.");
             Assert.That(median, Is.LessThan(0.18f), $"{side} supported sole should hold through boot roll.");
             Assert.That(p90, Is.LessThan(0.75f), $"{side} should not slide in or out of contact.");
+            if (rate == 60 && side == "left")
+                Assert.That(p90, Is.LessThan(0.35f), "The left sole should settle promptly after touchdown.");
         }
         try
         {
+#if UNITY_EDITOR
+            if (trajectory != null)
+            {
+                player.RefinedVisual.SprintStanceSampled += SampleTargets;
+                player.RefinedVisual.SprintPlantSampled += SamplePlant;
+            }
+#endif
             Time.captureFramerate = rate;
             yield return null;
             for (int frame = 0; frame < frames; frame++)
@@ -2448,6 +2516,10 @@ public sealed class ReviewLauncherTests
                 if (changeLane && frame == stop)
                     Assert.That(player.transform.position.x - cruiseEndX, Is.GreaterThan(0.13f), "The alternate lane is reachable.");
                 bool sprint = frame >= sprintStart && frame < stop;
+                sampledWeight = 0;
+#if UNITY_EDITOR
+                plantSamples[0] = plantSamples[1] = null;
+#endif
                 player.State.IsSprinting = sprint;
                 Vector3 direction = changeLane && frame >= cruiseEnd
                     ? (player.transform.forward + 0.25f * player.transform.right).normalized : player.transform.forward;
@@ -2465,6 +2537,25 @@ public sealed class ReviewLauncherTests
                 }
                 if (frame >= settled && frame < cruiseEnd)
                 {
+                    Vector3 pelvisAxis = player.transform.InverseTransformDirection(rightThigh.position - leftThigh.position);
+                    Vector3 bodyAxis = player.transform.InverseTransformDirection(neck.position - hips.position);
+                    float hipX = player.transform.InverseTransformPoint(hips.position).x;
+                    float neckX = player.transform.InverseTransformPoint(neck.position).x;
+                    float pelvisYaw = Mathf.Atan2(pelvisAxis.z, pelvisAxis.x) * Mathf.Rad2Deg;
+                    minimumHipX = Mathf.Min(minimumHipX, hipX);
+                    maximumHipX = Mathf.Max(maximumHipX, hipX);
+                    minimumNeckX = Mathf.Min(minimumNeckX, neckX);
+                    maximumNeckX = Mathf.Max(maximumNeckX, neckX);
+                    minimumPelvisYaw = Mathf.Min(minimumPelvisYaw, pelvisYaw);
+                    maximumPelvisYaw = Mathf.Max(maximumPelvisYaw, pelvisYaw);
+                    maximumPelvisRoll = Mathf.Max(maximumPelvisRoll,
+                        Mathf.Abs(Mathf.Atan2(pelvisAxis.y, pelvisAxis.x) * Mathf.Rad2Deg));
+                    maximumTorsoRoll = Mathf.Max(maximumTorsoRoll,
+                        Mathf.Abs(Mathf.Atan2(bodyAxis.x, bodyAxis.y) * Mathf.Rad2Deg));
+                    if (leftFoot.position.y > rightFoot.position.y + 0.1f)
+                        leftSwingLateral.Add(Mathf.Abs(Vector3.Dot(leftFoot.position - leftThigh.position, player.transform.right)));
+                    if (rightFoot.position.y > leftFoot.position.y + 0.1f)
+                        rightSwingLateral.Add(Mathf.Abs(Vector3.Dot(rightFoot.position - rightThigh.position, player.transform.right)));
                     minimumStepWidth = Mathf.Min(minimumStepWidth, rightFoot.position.x - leftFoot.position.x);
                     maximumReach = Mathf.Max(maximumReach,
                         Mathf.Max(leftFoot.position.z, rightFoot.position.z) - hips.position.z);
@@ -2478,6 +2569,11 @@ public sealed class ReviewLauncherTests
                     if (rightFoot.position.y + 0.045f < leftFoot.position.y)
                         MeasureSupportKnee(rightThigh, rightKnee, rightFoot, rightToes);
 
+                }
+                bool summarize = frame >= settled && frame < cruiseEnd;
+                bool export = trajectory != null && sprint;
+                if (summarize || export)
+                {
                     soles.BakeMesh(posedSoles, false);
                     float leftGap = float.PositiveInfinity, rightGap = float.PositiveInfinity;
                     Vector3[] vertices = posedSoles.vertices;
@@ -2493,15 +2589,64 @@ public sealed class ReviewLauncherTests
                         float clearance = point.y - floor.point.y;
                         bool planted = clearance >= -0.02f && clearance <= 0.02f;
                         if (planted && previousPlanted[i])
-                            (leftSole[i] ? leftGroundDrift : rightGroundDrift).Add(
-                                Vector3.ProjectOnPlane(point - previousSolePosition[i], Vector3.up).magnitude / delta);
+                        {
+                            Vector3 velocity = Vector3.ProjectOnPlane(point - previousSolePosition[i], Vector3.up) / delta;
+                            if (summarize && frame > settled)
+                                (leftSole[i] ? leftGroundDrift : rightGroundDrift).Add(velocity.magnitude);
+                            if (rate == 60 && frame == 174 && leftSole[i] && (i == 117 || i == 118))
+                            {
+                                touchdownVertexSamples++;
+                                touchdownVertexPeak = Mathf.Max(touchdownVertexPeak,
+                                    Mathf.Abs(Vector3.Dot(velocity, player.transform.forward)));
+                            }
+                            if (export)
+                                driftCsv.WriteLine(FormattableString.Invariant(
+                                    $"{frame},{frame * delta:R},{(leftSole[i] ? "left" : "right")},{i},{Vector3.Dot(velocity, player.transform.right):R},{Vector3.Dot(velocity, player.transform.forward):R},{velocity.magnitude:R}"));
+                        }
                         previousPlanted[i] = planted;
                         previousSolePosition[i] = point;
                         if (leftSole[i]) leftGap = Mathf.Min(leftGap, clearance);
                         else rightGap = Mathf.Min(rightGap, clearance);
                     }
-                    leftStride.Add((leftGap, KneeFlexion(leftThigh, leftKnee, leftFoot)));
-                    rightStride.Add((rightGap, KneeFlexion(rightThigh, rightKnee, rightFoot)));
+                    if (summarize)
+                    {
+                        leftStride.Add((leftGap, KneeFlexion(leftThigh, leftKnee, leftFoot)));
+                        rightStride.Add((rightGap, KneeFlexion(rightThigh, rightKnee, rightFoot)));
+                    }
+                    if (export)
+                    {
+                        WriteTrajectory(frame, "left", leftThigh, leftKnee, leftFoot, rightFoot, leftGap,
+                            leftUnplanted, leftGoal, ref leftContact);
+                        WriteTrajectory(frame, "right", rightThigh, rightKnee, rightFoot, leftFoot, rightGap,
+                            rightUnplanted, rightGoal, ref rightContact);
+#if UNITY_EDITOR
+                        for (int footIndex = 0; footIndex < 2; footIndex++)
+                        {
+                            if (!plantSamples[footIndex].HasValue) continue;
+                            var sample = plantSamples[footIndex].Value;
+                            Vector3 input = player.transform.InverseTransformPoint(sample.Input);
+                            Vector3 output = player.transform.InverseTransformPoint(sample.Output);
+                            Vector3 anchor = player.transform.InverseTransformPoint(sample.Anchor);
+                            Vector3 compensation = player.transform.InverseTransformDirection(sample.RotationCompensation);
+                            string anchorColumns = sample.HasAnchor
+                                ? FormattableString.Invariant($"{anchor.x:R},{anchor.z:R}") : ",";
+                            plantCsv.WriteLine(FormattableString.Invariant(
+                                $"{frame},{frame * delta:R},{(footIndex == 0 ? "left" : "right")},{sample.Support:R},{sample.PreviousSupport:R},{sample.Reach:R},{sample.Elapsed:R},{sample.Blend:R},{(sample.HasAnchor ? 1 : 0)},{sample.Transition},{input.x:R},{input.z:R},{output.x:R},{output.z:R},{anchorColumns},{sample.PivotSection},{sample.PivotIndex},{sample.Pivot.x:R},{sample.Pivot.y:R},{sample.Pivot.z:R},{compensation.x:R},{compensation.z:R}"));
+                        }
+#endif
+                    }
+                }
+                if (frame == settled + rate / 3)
+                {
+                    Vector3 hipPosition = hips.position, leftPosition = leftFoot.position, rightPosition = rightFoot.position;
+                    Quaternion hipRotation = hips.rotation;
+                    player.RefinedVisual.AdvancePose(0);
+                    player.RefinedVisual.AdvancePose(0);
+                    Assert.That(Vector3.Distance(hips.position, hipPosition), Is.LessThan(0.0001f),
+                        "A repeated zero-time pose must not accumulate the pelvis correction.");
+                    Assert.That(Quaternion.Angle(hips.rotation, hipRotation), Is.LessThan(0.05f));
+                    Assert.That(Vector3.Distance(leftFoot.position, leftPosition), Is.LessThan(0.0001f));
+                    Assert.That(Vector3.Distance(rightFoot.position, rightPosition), Is.LessThan(0.0001f));
                 }
                 int brakeSample = stop + 11 * rate / 60;
                 if (frame == brakeSample || frame == frames - 1)
@@ -2515,16 +2660,43 @@ public sealed class ReviewLauncherTests
                 if (!capture || frame % 2 != 0) continue;
                 camera.fieldOfView = 50;
                 Vector3 focus = player.transform.TransformPoint(new Vector3(0, 0.90f, 0.15f));
-                Vector3 side = player.transform.TransformPoint(new Vector3(2.85f, 1.26f, 0.60f));
+                Vector3 side = player.transform.TransformPoint(new Vector3(3.08f, 1.26f, 0.15f));
                 camera.transform.SetPositionAndRotation(side, Quaternion.LookRotation(focus - side));
                 PrototypeSmokeTests.SaveRifleView($"current-run-side-{frame / 2:D4}");
-                Vector3 front = player.transform.TransformPoint(new Vector3(0.42f, 1.22f, 3.20f));
+                Vector3 front = player.transform.TransformPoint(new Vector3(0, 1.26f, 3.20f));
                 camera.transform.SetPositionAndRotation(front, Quaternion.LookRotation(focus - front));
                 PrototypeSmokeTests.SaveRifleView($"current-run-front-{frame / 2:D4}");
+                Vector3 rear = player.transform.TransformPoint(new Vector3(0, 1.26f, -3.08f));
+                camera.transform.SetPositionAndRotation(rear, Quaternion.LookRotation(focus - rear));
+                PrototypeSmokeTests.SaveRifleView($"current-run-rear-{frame / 2:D4}");
             }
             Assert.That(player.State.IsMoving, Is.False);
             CheckBoot("left", leftStride, leftGroundDrift);
             CheckBoot("right", rightStride, rightGroundDrift);
+            if (rate == 60)
+            {
+                Assert.That(touchdownVertexSamples, Is.EqualTo(2), "Measure both left sole vertices after touchdown.");
+                Assert.That(touchdownVertexPeak, Is.LessThan(1.9f), "Limit the initial forward touchdown slip.");
+            }
+            Assert.That(maximumHipX - minimumHipX, Is.LessThan(0.15f), "The hips must not lurch across the foot lanes.");
+            Assert.That(maximumNeckX - minimumNeckX, Is.LessThan(0.15f), "The upper body must not follow a sideways hop.");
+            Assert.That(maximumPelvisRoll, Is.LessThan(6f), "Keep natural pelvic tilt without dropping to one side.");
+            Assert.That(maximumTorsoRoll, Is.LessThan(6.5f), "The carrier should not roll onto alternate legs.");
+            Assert.That(maximumPelvisYaw - minimumPelvisYaw, Is.LessThan(35f), "Limit pelvic twist without freezing the stride.");
+            foreach (var swing in new[] { leftSwingLateral, rightSwingLateral })
+            {
+                Assert.That(swing.Count, Is.GreaterThan(rate / 3), "Measure both legs during recovery.");
+                swing.Sort();
+                Assert.That(swing[(swing.Count - 1) * 9 / 10], Is.LessThan(0.12f),
+                    "The recovering boot should pass beneath its hip rather than trailing to one side.");
+            }
+            Assert.That(leftSwingLateral[(leftSwingLateral.Count - 1) * 9 / 10], Is.LessThan(0.070f),
+                "The recovering left boot should not tuck excessively inside its thigh.");
+            Debug.Log($"SPRINT LATERAL: {rate} Hz, hip span {maximumHipX - minimumHipX:F3} m, " +
+                $"neck span {maximumNeckX - minimumNeckX:F3} m, maximum pelvis/torso roll " +
+                $"{maximumPelvisRoll:F2}/{maximumTorsoRoll:F2} degrees, " +
+                $"left/right swing lateral p90 {leftSwingLateral[(leftSwingLateral.Count - 1) * 9 / 10]:F3}/" +
+                $"{rightSwingLateral[(rightSwingLateral.Count - 1) * 9 / 10]:F3} m.");
             Assert.That(supportKneeTurn.Count, Is.GreaterThan(3 * rate / 4));
             supportKneeTurn.Sort();
             float kneeTurnP90 = supportKneeTurn[(supportKneeTurn.Count - 1) * 9 / 10];
@@ -2542,6 +2714,13 @@ public sealed class ReviewLauncherTests
         }
         finally
         {
+#if UNITY_EDITOR
+            if (trajectory != null)
+            {
+                player.RefinedVisual.SprintStanceSampled -= SampleTargets;
+                player.RefinedVisual.SprintPlantSampled -= SamplePlant;
+            }
+#endif
             UnityEngine.Object.Destroy(posedSoles);
             stack.Add(overlay);
             Time.captureDeltaTime = captureDelta;

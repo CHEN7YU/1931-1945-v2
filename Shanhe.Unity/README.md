@@ -400,7 +400,13 @@ The controlled third-person sprint keeps narrow steps from crossing without
 pushing every landing outward. Each supporting sole follows the street
 collider and holds briefly while the boot rolls from heel to toe. The hips
 adjust to keep the supporting knee from locking, then ease back up through
-push-off. The lifted leg keeps its authored swing. Chest twist stays subdued,
+push-off. Pelvic sideways travel, tilt and twist are reduced over the existing
+foot lanes so recovery does not throw the whole body to one side. The correction
+uses the thigh span, not assumed local bone Euler axes, and preserves each boot's
+heading and contact target. The lifted leg keeps its authored timing and fore-aft swing;
+only excessive inward travel is eased outward while well above the other foot.
+The sole plant blends in promptly to reduce forward slip just after touchdown.
+Chest twist stays subdued,
 and the pose unwinds as the player brakes without changing speed or acceleration.
 Controlled slow walking checks the rigidly skinned soles against the ground,
 adjusts pelvis height and shifts the torso toward the supporting foot without
@@ -409,6 +415,17 @@ cycle instead of mixing in the jog, and retimes its cadence to travel.
 These adjustments blend out when stopping, aiming,
 crouching or sprinting. They do not lock the feet horizontally or replace the
 authored gait or its transitions.
+
+For 60 Hz sprint diagnostics, set `SHANHE_SPRINT_DIAGNOSTICS_PATH` to an absolute
+CSV path and run `StreetControlledSprintKeepsSeparateFootLanesAndClosesTheStride`.
+The export uses meters and character-relative right/forward/up axes. Contact is
+minimum sampled sole clearance at or below 24 mm; an empty contact/gap means no
+sole vertex was sampled within 18 cm of the actor base with a ground hit.
+The separate `.sole.csv` uses the same vertex index over consecutive frames within
+20 mm of the collider and reports signed horizontal velocity in m/s. The
+`.plant.csv` records the support before grounding, anchor transitions, input and
+output targets, blend weight, selected sole-section pivot and its rotation
+compensation. The pivot index is within that section, not a skinned-mesh vertex ID.
 Keeping aim held after an aimed shot preserves that pose through the bolt
 cycle. The tracer and flash start at the visible muzzle and follow the brief
 rifle and shoulder recoil. Hip fire remains available; this changes neither

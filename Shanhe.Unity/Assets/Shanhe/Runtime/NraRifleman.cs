@@ -54,6 +54,8 @@ namespace Shanhe.Prototype
         private Stance combatStance;
         private Transform hips, leftThigh, rightThigh, leftKnee, rightKnee;
         private Vector3 combatHipsPosition;
+        private Quaternion combatHipsRotation;
+        private float hipsLateralCenter;
         private Quaternion headFacingFrame;
         private Vector3 chestForward;
         private float combatMoveSpeed;
@@ -153,6 +155,7 @@ namespace Shanhe.Prototype
             rightThigh = RequiredBone(HumanBodyBones.RightUpperLeg);
             leftKnee = RequiredBone(HumanBodyBones.LeftLowerLeg);
             rightKnee = RequiredBone(HumanBodyBones.RightLowerLeg);
+            hipsLateralCenter = Vector3.Dot(hips.position - transform.position, transform.right);
             headFacingFrame = Quaternion.Inverse(transform.rotation) * headBone.rotation;
             chestForward = chest.InverseTransformDirection(transform.forward);
             rightShoulder = RequiredBone(HumanBodyBones.RightShoulder);
@@ -340,6 +343,7 @@ namespace Shanhe.Prototype
             animator.Update(seconds * (1 + 0.08f * blendCorrection) * strideRate);
             animator.speed = 0;
             combatHipsPosition = hips.localPosition;
+            combatHipsRotation = hips.localRotation;
             if (sprintCarryBlend > 0)
             {
                 Vector3 travel = worldVelocity.normalized;
@@ -366,6 +370,19 @@ namespace Shanhe.Prototype
             AdvancePose(seconds);
         }
 
+#if UNITY_EDITOR
+        public event Action<float, Vector3, Vector3, Vector3, Vector3> SprintStanceSampled;
+        public struct SprintPlantDiagnostic
+        {
+            public bool IsLeft, HasAnchor;
+            public float Support, PreviousSupport, Reach, Elapsed, Blend;
+            public Vector3 Input, Output, Anchor, Pivot, RotationCompensation;
+            public int PivotSection, PivotIndex;
+            public string Transition;
+        }
+        public event Action<SprintPlantDiagnostic> SprintPlantSampled;
+#endif
+
         private void FitSprintStance(float seconds)
         {
             float weight = sprintCarryBlend * Mathf.SmoothStep(0, 1,
@@ -380,7 +397,25 @@ namespace Shanhe.Prototype
             Vector3 outwards = transform.right * (Mathf.Clamp((0.20f - laneWidth) * 0.5f, 0, 0.02f) * weight);
             Vector3 leftTarget = leftFoot.position + back - outwards;
             Vector3 rightTarget = rightFoot.position + back + outwards;
+#if UNITY_EDITOR
+            Vector3 leftUnplantedTarget = leftTarget, rightUnplantedTarget = rightTarget;
+#endif
+            Quaternion leftHeading = leftFoot.rotation, rightHeading = rightFoot.rotation;
             float heightDifference = Vector3.Dot(footSpan, transform.up);
+            // Stabilize the carrier over the existing foot lanes, not by moving planted boots sideways.
+            float lateral = Vector3.Dot(hips.position - transform.position, transform.right);
+            hips.position -= transform.right * ((lateral - hipsLateralCenter) * 0.75f * weight);
+            Vector3 pelvisAxis = rightThigh.position - leftThigh.position;
+            float roll = Mathf.Atan2(Vector3.Dot(pelvisAxis, transform.up),
+                Vector3.Dot(pelvisAxis, transform.right)) * Mathf.Rad2Deg;
+            float pelvisYaw = Vector3.SignedAngle(transform.right,
+                Vector3.ProjectOnPlane(pelvisAxis, transform.up), transform.up);
+            hips.rotation = Quaternion.AngleAxis(-0.45f * weight * roll, transform.forward) *
+                Quaternion.AngleAxis(-0.3f * weight * pelvisYaw, transform.up) * hips.rotation;
+            leftFoot.rotation = leftHeading;
+            rightFoot.rotation = rightHeading;
+            leftTarget = LimitInwardSprintSwing(leftTarget, leftThigh, -transform.right, -heightDifference, weight);
+            rightTarget = LimitInwardSprintSwing(rightTarget, rightThigh, transform.right, heightDifference, weight);
             if (leftSole == null) CacheSoles();
             float leftReach = Vector3.Dot(leftTarget - hips.position, sprintTravelDirection);
             float rightReach = Vector3.Dot(rightTarget - hips.position, sprintTravelDirection);
@@ -407,10 +442,23 @@ namespace Shanhe.Prototype
             hips.position -= Vector3.up * (weight * sprintSupportDrop);
             FitSprintLeg(leftThigh, leftKnee, leftFoot, leftToes, leftTarget, heightDifference, weight);
             FitSprintLeg(rightThigh, rightKnee, rightFoot, rightToes, rightTarget, -heightDifference, weight);
+#if UNITY_EDITOR
+            if (seconds > 0)
+                SprintStanceSampled?.Invoke(weight, leftUnplantedTarget, rightUnplantedTarget, leftTarget, rightTarget);
+#endif
 
             Vector3 heading = Vector3.ProjectOnPlane(chest.TransformDirection(chestForward), transform.up);
             float yaw = Vector3.SignedAngle(transform.forward, heading, transform.up);
             chest.rotation = Quaternion.AngleAxis(-0.62f * weight * yaw, transform.up) * chest.rotation;
+        }
+
+        private static Vector3 LimitInwardSprintSwing(Vector3 target, Transform thigh, Vector3 outward,
+            float heightAboveOtherFoot, float weight)
+        {
+            // Fade out before either boot enters support; preserve the authored fore-aft swing.
+            float airborne = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.10f, 0.22f, heightAboveOtherFoot));
+            float excess = -Vector3.Dot(target - thigh.position, outward) - 0.04f;
+            return target + outward * (Mathf.Clamp(0.5f * excess, 0, 0.02f) * airborne * weight);
         }
 
         private static float SprintSupport(float reach, float heightBelowOtherFoot) =>
@@ -418,15 +466,33 @@ namespace Shanhe.Prototype
             Mathf.SmoothStep(1, 0, Mathf.InverseLerp(0.16f, 0.29f, reach)) *
             Mathf.SmoothStep(0, 1, Mathf.InverseLerp(-0.43f, -0.22f, reach));
 
-        private static Vector3 HoldSprintPlant(ref SprintPlant plant, Transform foot, Vector3[][] sole,
+        private Vector3 HoldSprintPlant(ref SprintPlant plant, Transform foot, Vector3[][] sole,
             Vector3 target, float reach, float support, float weight, float seconds)
         {
             const float acquireSupport = 0.2f;
+#if UNITY_EDITOR
+            SprintPlantDiagnostic diagnostic = default;
+            if (SprintPlantSampled != null && seconds > 0)
+            {
+                diagnostic.IsLeft = foot == leftFoot;
+                diagnostic.Support = support;
+                diagnostic.PreviousSupport = plant.PreviousSupport;
+                diagnostic.Reach = reach;
+                diagnostic.Input = target;
+                diagnostic.PivotSection = diagnostic.PivotIndex = -1;
+                diagnostic.Transition = "none";
+            }
+#endif
             if (seconds > 0)
             {
                 Matrix4x4 pose = foot.localToWorldMatrix;
                 if (support < 0.1f || (plant.Ankle.HasValue && (plant.Ankle.Value - target).sqrMagnitude > 0.22f * 0.22f))
+                {
+#if UNITY_EDITOR
+                    if (SprintPlantSampled != null && plant.Ankle.HasValue) diagnostic.Transition = "release";
+#endif
                     plant.Ankle = null;
+                }
                 else if (plant.Ankle.HasValue)
                 {
                     // Keep the sole still at its low edge while the ankle moves with the authored boot roll.
@@ -434,15 +500,28 @@ namespace Shanhe.Prototype
                         pose.m11 + plant.PreviousFootPose.m11, pose.m12 + plant.PreviousFootPose.m12);
                     Vector3 pivot = default;
                     float lowest = float.PositiveInfinity;
-                    foreach (Vector3[] section in sole)
+                    for (int sectionIndex = 0; sectionIndex < sole.Length; sectionIndex++)
                     {
+                        Vector3[] section = sole[sectionIndex];
                         Vector3 edge = LowestSolePoint(section, vertical, out float height);
                         if (height >= lowest) continue;
                         lowest = height;
                         pivot = edge;
+#if UNITY_EDITOR
+                        if (SprintPlantSampled != null)
+                        {
+                            diagnostic.PivotSection = sectionIndex;
+                            diagnostic.PivotIndex = Array.IndexOf(section, edge);
+                            diagnostic.Pivot = edge;
+                        }
+#endif
                     }
-                    plant.Ankle += Vector3.ProjectOnPlane(
+                    Vector3 rotationCompensation = Vector3.ProjectOnPlane(
                         plant.PreviousFootPose.MultiplyVector(pivot) - pose.MultiplyVector(pivot), Vector3.up);
+                    plant.Ankle += rotationCompensation;
+#if UNITY_EDITOR
+                    if (SprintPlantSampled != null) diagnostic.RotationCompensation = rotationCompensation;
+#endif
                     plant.Elapsed += seconds;
                 }
                 else if (support >= acquireSupport && reach > 0.04f && plant.PreviousTarget.HasValue)
@@ -454,16 +533,35 @@ namespace Shanhe.Prototype
                     plant.Elapsed = (1 - crossing) * seconds;
                     plant.Ankle = target + Vector3.ClampMagnitude(
                         approach * ((0.021f - plant.Elapsed) / seconds), 0.075f);
+#if UNITY_EDITOR
+                    if (SprintPlantSampled != null) diagnostic.Transition = "acquire";
+#endif
                 }
                 plant.PreviousTarget = target;
                 plant.PreviousSupport = support;
                 plant.PreviousFootPose = pose;
             }
-            if (!plant.Ankle.HasValue) return target;
-            Vector3 correction = Vector3.ProjectOnPlane(plant.Ankle.Value - target, Vector3.up);
-            float blend = Mathf.SmoothStep(0, 1, plant.Elapsed / 0.040f) *
-                Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.1f, 0.8f, support)) * weight;
-            return target + Vector3.ClampMagnitude(correction, 0.11f) * blend;
+            float blend = 0;
+            Vector3 output = target;
+            if (plant.Ankle.HasValue)
+            {
+                Vector3 correction = Vector3.ProjectOnPlane(plant.Ankle.Value - target, Vector3.up);
+                blend = Mathf.SmoothStep(0, 1, plant.Elapsed / 0.025f) *
+                    Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.1f, 0.6f, support)) * weight;
+                output += Vector3.ClampMagnitude(correction, 0.11f) * blend;
+            }
+#if UNITY_EDITOR
+            if (SprintPlantSampled != null && seconds > 0)
+            {
+                diagnostic.HasAnchor = plant.Ankle.HasValue;
+                diagnostic.Anchor = plant.Ankle.GetValueOrDefault();
+                diagnostic.Elapsed = plant.Elapsed;
+                diagnostic.Blend = blend;
+                diagnostic.Output = output;
+                SprintPlantSampled(diagnostic);
+            }
+#endif
+            return output;
         }
 
         private static float SprintGroundOffset(Transform foot, Vector3[][] sole, Vector3 target, ref float support)
@@ -625,6 +723,7 @@ namespace Shanhe.Prototype
             animator.applyRootMotion = false;
             animator.speed = 0;
             combatHipsPosition = hips.localPosition;
+            combatHipsRotation = hips.localRotation;
             RefreshFirstPersonPose();
         }
 
@@ -849,7 +948,11 @@ namespace Shanhe.Prototype
 #if UNITY_EDITOR
             if (!proceduralHandPoseEnabled) return;
 #endif
-            if (combatWeapon != null) hips.localPosition = combatHipsPosition;
+            if (combatWeapon != null)
+            {
+                hips.localPosition = combatHipsPosition;
+                hips.localRotation = combatHipsRotation;
+            }
             chest.localRotation = chestPose;
             neck.localRotation = neckPose;
             headBone.localRotation = headPose;
