@@ -856,6 +856,19 @@ namespace Shanhe.Prototype
                     Quaternion.LookRotation(direction), (moving ? 3.3f : 4.2f) * Mathf.Rad2Deg * seconds);
         }
 
+        internal void StepEncounterPose(Vector3 movement, Vector3? aimPoint, float seconds)
+        {
+            State.IsMoving = movement.sqrMagnitude > 0.03f;
+            bool aiming = aimPoint.HasValue && !State.Weapon.IsReloading;
+            TurnToward(aimPoint.HasValue ? aimPoint.Value - Eye : movement, seconds, State.IsMoving);
+            Vector3 rifleAim = aimPoint.GetValueOrDefault() - rifle.position;
+            Quaternion pose = aiming && rifleAim.sqrMagnitude > 0.001f
+                ? Quaternion.LookRotation(rifleAim) : transform.rotation * AiLowCarry;
+            rifle.rotation = Quaternion.RotateTowards(rifle.rotation, pose, AiRifleTurnSpeed * seconds);
+            NavigationStatus = aiming ? "AIMING" : State.IsMoving ? "ADVANCING" : "HOLDING";
+            StepVisuals(seconds);
+        }
+
         private Transform Visual(string objectName, PrimitiveType type, Material material)
         {
             GameObject part = GameObject.CreatePrimitive(type);

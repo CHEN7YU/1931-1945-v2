@@ -281,7 +281,7 @@ namespace Shanhe.Prototype
             Combine(geometry);
         }
 
-        public void LightWorld(Camera camera, Light sun)
+        public void LightWorld(Camera camera, Light sun, bool winterSky = false)
         {
             sun.transform.rotation = Quaternion.Euler(21, -38, 0);
             sun.color = new Color(1, 0.85f, 0.68f);
@@ -302,7 +302,7 @@ namespace Shanhe.Prototype
             if (skyTemplate != null)
             {
                 var sky = new Material(skyTemplate);
-                sky.SetTexture("_Tex", MakeSky());
+                sky.SetTexture("_Tex", MakeSky(winterSky));
                 RenderSettings.skybox = sky;
                 owned.Add(sky);
             }
@@ -314,7 +314,7 @@ namespace Shanhe.Prototype
             volume.sharedProfile = Resources.Load<VolumeProfile>("ShanheLook");
             if (volume.sharedProfile == null || skyTemplate == null)
                 throw new InvalidOperationException("Shanhe lighting resources are missing. Run Prepare prototype.");
-            if (Application.isBatchMode) return;
+            if (Application.isBatchMode || winterSky) return;
             var probeObject = new GameObject("Courtyard reflection probe");
             probeObject.transform.SetParent(transform);
             probeObject.transform.position = new Vector3(0, 2, 4);
@@ -891,9 +891,9 @@ namespace Shanhe.Prototype
             Mathf.Lerp(Mathf.Lerp(Mathf.PerlinNoise(u * scale, v * scale), Mathf.PerlinNoise((u - 1) * scale, v * scale), u),
                 Mathf.Lerp(Mathf.PerlinNoise(u * scale, (v - 1) * scale), Mathf.PerlinNoise((u - 1) * scale, (v - 1) * scale), u), v);
 
-        private Cubemap MakeSky()
+        private Cubemap MakeSky(bool winterSky)
         {
-            int size = Application.isBatchMode ? 16 : 128;
+            int size = Application.isBatchMode && !winterSky ? 16 : 128;
             var sky = new Cubemap(size, TextureFormat.RGBA32, true) { name = "Original overcast sky" };
             for (int face = 0; face < 6; face++)
             {
@@ -916,6 +916,18 @@ namespace Shanhe.Prototype
                             Mathf.PerlinNoise(d.x * projection * 7 + 4, d.z * projection * 7 + 23) * 0.35f;
                         float cloudMask = Mathf.SmoothStep(0.32f, 0.7f, cloud) * Mathf.Clamp01(d.y * 5 + 0.2f);
                         color = Color.Lerp(color, new Color(0.63f, 0.62f, 0.58f), cloudMask * 0.7f);
+                        if (winterSky)
+                        {
+                            float skyHeight = Mathf.Clamp01(d.y * 1.65f);
+                            Color clear = Color.Lerp(new Color(0.63f, 0.61f, 0.57f), new Color(0.31f, 0.40f, 0.47f), skyHeight);
+                            float uCloud = d.x * projection * 3.2f;
+                            float vCloud = d.z * projection * 1.9f;
+                            float belt = Mathf.PerlinNoise(uCloud + 55.2f, vCloud + 13.8f) * 0.65f +
+                                Mathf.PerlinNoise(uCloud * 2.45f + 32, vCloud * 3.4f + 4.7f) * 0.24f +
+                                Mathf.PerlinNoise(uCloud * 8.3f + 3.7f, vCloud * 7.8f + 50.2f) * 0.11f;
+                            color = Color.Lerp(clear, new Color(0.73f, 0.71f, 0.65f),
+                                Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.33f, 0.69f, belt)) * Mathf.Clamp01(d.y * 4f));
+                        }
                         float glow = Mathf.Pow(Mathf.Clamp01(Vector3.Dot(d, new Vector3(-0.65f, 0.25f, -0.72f).normalized)), 24);
                         color = Color.Lerp(color, new Color(0.85f, 0.71f, 0.5f), glow * 0.45f);
                         pixels[y * size + x] = color;

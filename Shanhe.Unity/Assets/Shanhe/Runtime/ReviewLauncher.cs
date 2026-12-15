@@ -8,7 +8,7 @@ using UnityEngine.SceneManagement;
 
 namespace Shanhe.Prototype
 {
-    public enum ReviewMode { Sandbox, Defense, Rifleman, Street, StreetCombat, Skirmish }
+    public enum ReviewMode { Sandbox, Defense, Rifleman, Street, StreetCombat, Skirmish, NanjingRoute }
 
     public sealed class ReviewLauncher : MonoBehaviour
     {
@@ -16,6 +16,7 @@ namespace Shanhe.Prototype
         public const string SquadScene = "SquadPrototype";
         public const string RiflemanScene = "WarehouseSoldierStudy";
         public const string StreetScene = "WarehouseStreet";
+        public const string NanjingScene = "NanjingRoute";
         private Camera menuCamera;
         private AudioListener menuListener;
         private Font font;
@@ -90,7 +91,7 @@ namespace Shanhe.Prototype
             if (IsLoading) return false;
             requestedMode = mode;
             string scene = mode == ReviewMode.Rifleman ? RiflemanScene :
-                mode == ReviewMode.Street ? StreetScene : SquadScene;
+                mode == ReviewMode.Street ? StreetScene : mode == ReviewMode.NanjingRoute ? NanjingScene : SquadScene;
             return BeginLoad(scene, mode == ReviewMode.Defense || mode == ReviewMode.StreetCombat ||
                 mode == ReviewMode.Skirmish);
         }
@@ -133,6 +134,11 @@ namespace Shanhe.Prototype
                 else if (requestedMode == ReviewMode.Skirmish) world.StartSkirmish();
                 else world.StartDefense();
             }
+            else if (scene == NanjingScene && FindFirstObjectByType<NanjingRouteStudy>()?.IsReady != true)
+            {
+                Error = "The Nanjing route scene could not initialize.";
+                Debug.LogError(Error);
+            }
             IsLoading = false;
         }
 
@@ -158,20 +164,22 @@ namespace Shanhe.Prototype
                     if (ControlsOpen) DrawControls(new Rect(100, 192, 920, 360));
                     else
                     {
-                        DrawEntry(160, "三对三街区对战（雏形）", ReviewMode.Skirmish,
+                        DrawEntry(154, "三对三街区对战（雏形）", ReviewMode.Skirmish,
                             "玩家与两名 AI 队友对战三名 AI 敌人；射击、下蹲、冲刺和手雷。\n全员淘汰获胜，180 秒未分胜负为平局；离线，无联机。");
-                        DrawEntry(228, "精细人物街区实战（预览）", ReviewMode.StreetCombat,
+                        DrawEntry(215, "精细人物街区实战（预览）", ReviewMode.StreetCombat,
                             "双方步枪兵、走跑、蹲卧与举枪接入真实街景防守、弹药、伤害和接管。\n含第一人称双手与装填预演；敌军为复用样板，军装细节与倒地动作待补。");
-                        DrawEntry(296, "小队沙盘", ReviewMode.Sandbox,
+                        DrawEntry(276, "小队沙盘", ReviewMode.Sandbox,
                             "三人小队：移动、跟随守点、枪口遮挡、阵亡接管。\n使用现有骨骼人物和第一人称手臂；服装与动作仍是原型。");
-                        DrawEntry(364, "仓库防守演练", ReviewMode.Defense,
+                        DrawEntry(337, "仓库防守演练", ReviewMode.Defense,
                             "12 秒准备、三波进攻、守住仓库据点。\n独立训练规则，不冒充完整四行仓库历史关卡。");
-                        DrawEntry(432, "1937 国军步枪兵", ReviewMode.Rifleman,
+                        DrawEntry(398, "1937 国军步枪兵", ReviewMode.Rifleman,
                             "已制作的军装、钢盔、面部与持枪细节；可切换走、跑和检查镜头。\n这是独立人物展示；沙盘与防守复用该角色，尚非最终美术。");
-                        DrawEntry(500, "仓库街景", ReviewMode.Street,
+                        DrawEntry(459, "仓库街景", ReviewMode.Street,
                             "街道、商铺、仓库入口及室内；可步行或切换参考机位。\n环境展示，不含战斗任务。");
+                        DrawEntry(520, "南京 1937 · 上新河撤离", ReviewMode.NanjingRoute,
+                            "掩护 60 名百姓过雨花桥，再守中华门与上新河，两段各 180 秒。\n可走水西门撤到渡口并乘船离岸；此版尚未实装百姓渡江与完整船队。");
                     }
-                    GUI.Label(new Rect(80, 566, 1110, 64),
+                    GUI.Label(new Rect(80, 585, 1110, 53),
                         "F1 返回本菜单，会结束当前演练。旧独立版本仍保留。\n本版不是完整战役，也不包含 Steam SDK、联机或发行手续。", label);
                     if (!ControlsOpen && GUI.Button(new Rect(80, 645, 260, 42), "操作设置（灵敏度）", button))
                         OpenControls();

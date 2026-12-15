@@ -17,5 +17,8 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/WarehouseSoldierStudy.unity
     guid: 5f5410facc12c474895bd23b6f8cd5e5
+  - enabled: 1
+    path: Assets/Scenes/NanjingRoute.unity
+    guid: fbefb20b4b982ac469809374532eabd2
   m_configObjects: {}
   m_UseUCBPForAssetBundles: 0

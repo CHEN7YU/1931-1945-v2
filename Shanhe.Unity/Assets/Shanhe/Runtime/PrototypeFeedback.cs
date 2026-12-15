@@ -8,7 +8,7 @@ namespace Shanhe.Prototype
     public sealed class PrototypeFeedback : MonoBehaviour
     {
         private const float ReloadLockProgress = 0.96f;
-        private readonly Dictionary<SoldierActor, AudioSource> sources = new Dictionary<SoldierActor, AudioSource>();
+        private readonly Dictionary<Transform, AudioSource> sources = new Dictionary<Transform, AudioSource>();
         private readonly Dictionary<PrototypeDoor, AudioSource> doorSources = new Dictionary<PrototypeDoor, AudioSource>();
         private AudioSource localSource;
         private AudioClip shot;
@@ -20,7 +20,7 @@ namespace Shanhe.Prototype
         private AudioClip explosion;
         private AudioClip doorOpen;
         private AudioClip doorClose;
-        private SoldierActor observed;
+        private WeaponState observed;
         private bool wasCycling;
         private bool wasReloading;
         private float previousCycle, previousReload;
@@ -118,9 +118,11 @@ namespace Shanhe.Prototype
             }
         }
 
-        public void Shot(SoldierActor shooter, SoldierActor controlled)
+        public void Shot(SoldierActor shooter, SoldierActor controlled) => Shot(shooter.transform, shooter == controlled);
+
+        internal void Shot(Transform shooter, bool local)
         {
-            if (shooter == controlled)
+            if (local)
             {
                 Recoil = 1;
                 previousCycle = 0;
@@ -142,7 +144,7 @@ namespace Shanhe.Prototype
                 source.mute = !SoundEnabled;
                 sources.Add(shooter, source);
             }
-            source.spatialBlend = shooter == controlled ? 0 : 1;
+            source.spatialBlend = local ? 0 : 1;
             source.PlayOneShot(shot);
         }
 
@@ -156,14 +158,15 @@ namespace Shanhe.Prototype
         public void WaveSignal() => PlayLocal(alert);
         public void Explosion() => PlayLocal(explosion);
 
-        public void Observe(SoldierActor controlled, float seconds)
+        public void Observe(SoldierActor controlled, float seconds) => ObserveWeapon(controlled?.State.Weapon, seconds);
+
+        internal void ObserveWeapon(WeaponState weapon, float seconds)
         {
             Recoil = Mathf.MoveTowards(Recoil, 0, seconds * 7);
-            if (controlled == null) return;
-            var weapon = controlled.State.Weapon;
+            if (weapon == null) return;
             float cycle = weapon.IsCycling ? 1 - weapon.CycleRemaining / WeaponState.CycleDuration : 0;
             float reload = weapon.IsReloading ? 1 - weapon.ReloadRemaining / weapon.ReloadDuration : 0;
-            if (controlled == observed)
+            if (weapon == observed)
             {
                 if (viewShot != null && !paused)
                 {
@@ -196,7 +199,7 @@ namespace Shanhe.Prototype
             }
             else
             {
-                observed = controlled;
+                observed = weapon;
                 Recoil = 0;
             }
             wasCycling = weapon.IsCycling;

@@ -19,6 +19,7 @@ namespace Shanhe.Editor
         public const string StreetScenePath = "Assets/Scenes/" + ReviewLauncher.StreetScene + ".unity";
         public const string SoldierScenePath = "Assets/Scenes/" + ReviewLauncher.RiflemanScene + ".unity";
         public const string ReviewScenePath = "Assets/Scenes/" + ReviewLauncher.MenuScene + ".unity";
+        public const string NanjingScenePath = "Assets/Scenes/" + ReviewLauncher.NanjingScene + ".unity";
         private const string PipelinePath = "Assets/Settings/ShanheURP.asset";
         private const string RendererPath = "Assets/Settings/ShanheRenderer.asset";
 
@@ -29,7 +30,7 @@ namespace Shanhe.Editor
             EditorApplication.delayCall += () =>
             {
                 if (EditorApplication.isPlayingOrWillChangePlaymode ||
-                    (File.Exists(ScenePath) && File.Exists(ReviewScenePath) &&
+                    (File.Exists(ScenePath) && File.Exists(ReviewScenePath) && File.Exists(NanjingScenePath) &&
                      File.Exists("Assets/Resources/ShanheLook.asset"))) return;
                 if (SceneManager.GetActiveScene().isDirty)
                 {
@@ -44,7 +45,7 @@ namespace Shanhe.Editor
         public static void Prepare()
         {
             if (!Application.isBatchMode && (!File.Exists(ScenePath) || !File.Exists(StreetScenePath) ||
-                !File.Exists(SoldierScenePath) || !File.Exists(ReviewScenePath)) &&
+                !File.Exists(SoldierScenePath) || !File.Exists(ReviewScenePath) || !File.Exists(NanjingScenePath)) &&
                 !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
 
             Directory.CreateDirectory("Assets/Scenes");
@@ -127,11 +128,19 @@ namespace Shanhe.Editor
                 if (!EditorSceneManager.SaveScene(review, ReviewScenePath))
                     throw new IOException("Could not save the offline review scene.");
             }
+            if (!File.Exists(NanjingScenePath))
+            {
+                Scene nanjing = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                new GameObject("Nanjing route graybox").AddComponent<NanjingRouteStudy>();
+                if (!EditorSceneManager.SaveScene(nanjing, NanjingScenePath))
+                    throw new IOException("Could not save the Nanjing route scene.");
+            }
             EditorBuildSettings.scenes = new[] {
                 new EditorBuildSettingsScene(ReviewScenePath, true),
                 new EditorBuildSettingsScene(ScenePath, true),
                 new EditorBuildSettingsScene(StreetScenePath, true),
-                new EditorBuildSettingsScene(SoldierScenePath, true) };
+                new EditorBuildSettingsScene(SoldierScenePath, true),
+                new EditorBuildSettingsScene(NanjingScenePath, true) };
             AssetDatabase.SaveAssets();
             Debug.Log("Shanhe prototype prepared. Open Assets/Scenes/SquadPrototype.unity and press Play.");
         }
@@ -454,7 +463,7 @@ namespace Shanhe.Editor
             NraSoldierAssets.Prepare();
             Prepare();
             KevinSkirmishAssets.Prepare();
-            BuildWindowsScenes(new[] { ReviewScenePath, ScenePath, SoldierScenePath, StreetScenePath },
+            BuildWindowsScenes(new[] { ReviewScenePath, ScenePath, SoldierScenePath, StreetScenePath, NanjingScenePath },
                 "Builds/Review/Shanhe.exe", BuildOptions.None);
         }
 
@@ -467,7 +476,7 @@ namespace Shanhe.Editor
             string outputDirectory = Path.GetDirectoryName(Path.GetFullPath(path));
             if (Directory.Exists(outputDirectory) || File.Exists(outputDirectory))
                 throw new BuildFailedException("The prepared review requires a new output directory: " + outputDirectory);
-            foreach (string scene in new[] { ReviewScenePath, ScenePath, SoldierScenePath, StreetScenePath })
+            foreach (string scene in new[] { ReviewScenePath, ScenePath, SoldierScenePath, StreetScenePath, NanjingScenePath })
                 if (!File.Exists(scene)) throw new BuildFailedException("The prepared scene is missing: " + scene);
             foreach (string prefab in new[] { "NraRifleman", "NraRifleman AOAI projection", "OpposingRifleman", "NraFirstPersonArms" })
             {
@@ -482,7 +491,7 @@ namespace Shanhe.Editor
                     throw new BuildFailedException("The prepared character rig or locomotion phase is missing: " + prefab);
             }
             KevinSkirmishAssets.ValidatePrepared();
-            BuildWindowsScenes(new[] { ReviewScenePath, ScenePath, SoldierScenePath, StreetScenePath },
+            BuildWindowsScenes(new[] { ReviewScenePath, ScenePath, SoldierScenePath, StreetScenePath, NanjingScenePath },
                 path, BuildOptions.None);
         }
 

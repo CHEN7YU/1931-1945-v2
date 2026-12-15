@@ -6,6 +6,85 @@ of all v3 rules.
 There are no paid assets, cloud dependencies or external runtime services.
 The HUD keeps its 16:9 layout centered across window aspect ratios.
 
+### Nanjing 1937: Shangxinhe evacuation
+
+Open **南京 1937 · 上新河撤离** from `Assets/Scenes/ShanheReview.unity` or the
+Windows review launcher. Start outside Zhonghua Gate while 60 civilians walk
+across Yuhua Bridge toward the city. The assault starts once every member of
+that wave has crossed or died, or after at most 30 seconds; the opening wait
+does not use up the 180-second defense. Hold the inner gate against 20
+continuous seconds of enemy-only occupation. Withdraw through Shuixi Gate or
+enter the dock approach at ground height to start the separate 180-second dock
+defense. The dock can still fall after the embark order. Walk across the
+gangway onto the ferry and press **F** to depart; the result follows physical
+departure. The ferry also pauses when the game loses focus; **Enter** resumes it.
+
+The five infantry encounters no longer stop just because the player is far
+away. The gate and dock sections remain phase-specific, and ground combat
+pauses during withdrawal and once the player boards. **Left mouse** fires, **right mouse** aims,
+**R** reloads, **WASD** moves and **Shift** sprints. Click **开始守卫**, press
+**Enter**, or just move with **WASD** to start. Mouse capture is only needed
+for mouse look and firing; if it is lost, click the game to capture again
+without firing. After **Esc** or switching away, press **Enter** or click
+**继续** to resume.
+At Zhonghua Gate the player and 32 AI defenders deploy in three sections;
+eight 11-person opposing infantry sections enter from the south bank once
+the opening assault starts. Initial entries and wiped-section replacements
+share a three-second interval after successful entry and at most one attempt
+per rendered frame. Replacements wait at least 17 simulation seconds; a blocked
+rally retries without using the success cooldown. During withdrawal,
+gate attackers proceed to reachable regroup posts and remain on the field
+until the dock phase begins.
+
+The Chinese sections field a SIG M1920 (花機關), a ZB-26 and a mortar; the
+Japanese sections field two Type 11 light machine guns and two grenade
+dischargers. Engineers and marksmen occupy their original slots but still use
+ordinary rifle behavior. Shangxinhe still uses one 11-soldier preview section
+per faction; the other three encounters remain small rifle patrols.
+
+Before deploying, use **1–4** or the on-screen buttons to choose a rifle,
+SMG, light machine gun, or mortar operator. Hold **left mouse** to fire an
+automatic weapon; each has its own magazine and reload timing. The mortar
+operator carries a rifle and a separate, limited supply of mortar rounds.
+In combat, press **2** on a mortar operator to take out the tube. Stop on
+flat ground and **left-click** to set it up; once ready, adjust the heading
+and distance with the mouse (50–250), then **left-click** to fire. **1** switches
+back to the primary weapon without refilling either weapon. Use **B** beside a
+solid ledge to brace the primary weapon or release it; movement also releases
+the brace. Support rounds take time to reach their target; walls can intercept
+them and shield units from blast damage.
+
+Player and friendly AI fire cannot damage civilians; hostile fire and
+support impacts can hit them when not blocked by cover. A civilian reaching
+the north bank is not the same as entering the city or crossing the Yangtze.
+The Xinjiekou register is optional
+and no longer gates departure. **F** also operates dwelling doors. **M**
+opens the north-up city map, **Esc** pauses, **F5** restarts, and **F1** returns to the
+launcher. Being defeated or falling out of the walkable area offers a return to
+the last district checkpoint, restoring health and ammunition and resetting the
+firefights.
+
+The map uses the 497 parcels, 20 streets, and 35 fixtures extracted from the
+published v1.46 `nanjing-city-layout.js` into `Assets/Resources/NanjingCityLayout.json`; gate,
+wall, waterfront and berth positions follow the supplied battlefield, layout
+and campaign files. The source layout is converted to Unity's camera axes so
+Shuixi Gate is northwest of Zhonghua Gate and the old city is on the Yangtze's
+east/southeast side. At Xinjiekou, the recessed storefronts, stepped commercial
+facades, and enterable tea and rice shops are period-inspired, not reconstructions
+of individual businesses. The Sun Yat-sen statue was moved to the square in
+[1942](https://dag.nanjing.gov.cn/gzdt/202503/t20250321_5101367.html) and is not
+part of the 1937 scene. Both ramparts and the west-wall breach can be explored.
+Fire and smoke rise through the broken upper wall and roof of the Xinjiekou rice
+shop and the collapsed shelter at Shangxinhe. A broken bridge railing, ruined
+street fronts, and wind-driven low smoke carry the damage between landmarks.
+Rubble and fire stay beside the evacuation corridor, clear of the register and
+ferry approaches. These effects do not damage the player.
+This is an offline stage-based combat chapter, **not** a complete copy of v1.46.
+The other 120 civilians, waiting queues, five functional boats, civilian and AI
+embarkation, the 120-second shore cutoff, squad handoff, friendly reserves,
+fixed emplacements, grenades, demolition equipment, vehicles, and full building
+interiors have not been ported. Only one player ferry currently departs.
+
 ### Three-versus-three prototype
 
 The source project has an offline street skirmish entry: one player and two AI

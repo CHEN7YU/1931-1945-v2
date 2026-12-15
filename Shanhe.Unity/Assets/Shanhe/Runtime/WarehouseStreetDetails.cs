@@ -296,7 +296,8 @@ namespace Shanhe.Prototype
             StreetBlock("Distant chimney", new Vector3(-7, 8.25f, 44.6f), new Vector3(0.6f, 2, 0.65f), brick);
         }
 
-        private void StreetSign(string content, Vector3 center, float width, Quaternion rotation, Material board)
+        private void StreetSign(string content, Vector3 center, float width, Quaternion rotation, Material board,
+            Color? lettering = null)
         {
             StreetBlock("Merchant sign board", center, new Vector3(width, 0.56f, 0.085f), board, false, rotation);
             var sign = new GameObject("Merchant lettering");
@@ -318,7 +319,7 @@ namespace Shanhe.Prototype
             text.anchor = TextAnchor.MiddleCenter;
             text.alignment = TextAlignment.Center;
             text.text = content;
-            text.color = new Color(0.27f, 0.25f, 0.19f);
+            text.color = lettering ?? new Color(0.27f, 0.25f, 0.19f);
             text.GetComponent<Renderer>().sharedMaterial = signMaterial;
             signFont.RequestCharactersInTexture(content, text.fontSize, FontStyle.Normal);
             RefreshSignAtlas(signFont);
